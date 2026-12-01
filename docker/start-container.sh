@@ -20,4 +20,4 @@ esac
 
 php artisan optimize --no-ansi
 
-exec /init
+exec docker-php-serversideup-entrypoint /init
