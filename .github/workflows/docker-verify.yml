@@ -2,8 +2,9 @@ name: Docker container verification
 
 on:
   push:
-    branches: [main]
+    branches: [main, laravel-migration]
   pull_request:
+    branches: [main, laravel-migration]
   workflow_dispatch:
 
 permissions:
