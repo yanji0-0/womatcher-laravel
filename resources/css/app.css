@@ -1,0 +1,4 @@
+@import 'tailwindcss';
+@import './work-order-matcher.css';
+
+@source '../views/**/*.blade.php';

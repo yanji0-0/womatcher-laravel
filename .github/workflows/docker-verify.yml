@@ -1,0 +1,65 @@
+name: Docker container verification
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docker-verify-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build production image
+        run: docker build --pull --tag womatcher-laravel:verify .
+
+      - name: Verify production container
+        run: bash docker/verify/container-smoke.sh womatcher-laravel:verify
+
+      - name: Record complete vulnerability and secret scan
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: womatcher-laravel:verify
+          scanners: vuln,secret
+          format: sarif
+          output: trivy-results.sarif
+          severity: UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL
+          ignore-unfixed: false
+          exit-code: '0'
+
+      - name: Block fixable high-risk findings
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: womatcher-laravel:verify
+          scanners: vuln,secret
+          format: table
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
+
+      - name: Upload vulnerability report
+        if: always()
+        uses: actions/upload-artifact@v6.0.0
+        with:
+          name: trivy-results
+          path: trivy-results.sarif
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Show container logs on failure
+        if: failure()
+        run: docker ps --all && docker image inspect womatcher-laravel:verify

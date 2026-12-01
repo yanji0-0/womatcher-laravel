@@ -1,0 +1,81 @@
+services:
+  - type: web
+    name: womatcher-laravel
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    envVars:
+      - key: APP_NAME
+        value: Work Order Matcher
+      - key: APP_ENV
+        value: production
+      - key: APP_DEBUG
+        value: "false"
+      - key: APP_KEY
+        sync: false
+      - key: APP_URL
+        sync: false
+      - key: APP_LOCALE
+        value: en
+      - key: LOG_CHANNEL
+        value: stderr
+      - key: LOG_LEVEL
+        value: warning
+      - key: SESSION_DRIVER
+        value: array
+      - key: SESSION_SECURE_COOKIE
+        value: "true"
+      - key: CACHE_STORE
+        value: file
+      - key: CACHE_LIMITER
+        value: file
+      - key: QUEUE_CONNECTION
+        value: sync
+      - key: FILESYSTEM_DISK
+        value: local
+      - key: WOM_MAX_UPLOAD_KILOBYTES
+        value: "25600"
+      - key: WOM_MAX_MATCH_RECORDS
+        value: "5000"
+      - key: WOM_MAX_DESCRIPTION_CHARACTERS
+        value: "5000"
+      - key: WOM_PROCESSING_REQUESTS_PER_MINUTE
+        value: "30"
+      - key: PHP_UPLOAD_MAX_FILE_SIZE
+        value: 25M
+      - key: PHP_POST_MAX_SIZE
+        value: 27M
+      - key: NGINX_CLIENT_MAX_BODY_SIZE
+        value: 27M
+      - key: PHP_MEMORY_LIMIT
+        value: 256M
+      - key: PHP_MAX_EXECUTION_TIME
+        value: "120"
+      - key: PHP_MAX_INPUT_TIME
+        value: "120"
+      - key: PHP_MAX_FILE_UPLOADS
+        value: "1"
+      - key: PHP_FPM_PM_CONTROL
+        value: ondemand
+      - key: PHP_FPM_PM_MAX_CHILDREN
+        value: "1"
+      - key: PHP_FPM_PM_MAX_REQUESTS
+        value: "100"
+      - key: PHP_OPCACHE_ENABLE
+        value: "1"
+      - key: PHP_OPCACHE_VALIDATE_TIMESTAMPS
+        value: "0"
+      - key: PHP_DISPLAY_ERRORS
+        value: Off
+      - key: PHP_DISPLAY_STARTUP_ERRORS
+        value: Off
+      - key: NGINX_LISTEN_IP_PROTOCOL
+        value: ipv4
+      - key: NGINX_SERVER_TOKENS
+        value: "off"
+      - key: HEALTHCHECK_PATH
+        value: /health
+      - key: SHOW_WELCOME_MESSAGE
+        value: "false"

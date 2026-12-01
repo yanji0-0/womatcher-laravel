@@ -1,0 +1,206 @@
+<?php
+
+namespace Tests\Feature\Http\Controllers\Api;
+
+use App\Services\ExtractionService;
+use Illuminate\Http\UploadedFile;
+use PhpOffice\PhpSpreadsheet\Cell\DataType;
+use PhpOffice\PhpSpreadsheet\Spreadsheet;
+use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
+use RuntimeException;
+use Tests\TestCase;
+
+class ExtractionControllerTest extends TestCase
+{
+    public function test_valid_xlsx_upload_returns_200_with_original_response_structure(): void
+    {
+        $path = $this->spreadsheetFixture();
+        $file = new UploadedFile($path, 'work-orders.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', null, true);
+
+        try {
+            $response = $this->post('/api/extract', ['file' => $file], ['Accept' => 'application/json']);
+        } finally {
+            unlink($path);
+        }
+
+        $response
+            ->assertOk()
+            ->assertExactJsonStructure([
+                'ok',
+                'records' => ['*' => ['identifier', 'woNumber', 'type', 'ac', 'aircraft', 'date', 'ata', 'description', 'closingSign', 'closingStation', 'page', 'row', 'valid', 'reviewReasons']],
+                'diagnostics' => ['fileType', 'characters', 'detectedIdentifiers', 'parsedRows', 'successfulRows', 'partialRows', 'rejectedRows', 'sampleRejected', 'warnings', 'development', 'columnInference'],
+                'preview' => ['sheet', 'rows', 'totalRows', 'totalColumns', 'truncated'],
+            ])
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('diagnostics.fileType', 'xlsx')
+            ->assertJsonPath('diagnostics.parsedRows', 6)
+            ->assertJsonPath('records.0.identifier', '7654321')
+            ->assertJsonPath('records.0.aircraft', 'RP-C123')
+            ->assertJsonPath('records.0.date', '2026-08-12');
+    }
+
+    public function test_valid_pdf_upload_returns_200_with_normalized_records(): void
+    {
+        $path = $this->pdfFixture();
+        $file = new UploadedFile($path, 'work-orders.pdf', 'application/pdf', null, true);
+
+        try {
+            $response = $this->post('/api/extract', ['file' => $file], ['Accept' => 'application/json']);
+        } finally {
+            unlink($path);
+        }
+
+        $response
+            ->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('preview', null)
+            ->assertJsonPath('diagnostics.fileType', 'pdf')
+            ->assertJsonPath('records.0.identifier', '7654321')
+            ->assertJsonPath('records.0.woNumber', '7654321')
+            ->assertJsonPath('records.0.aircraft', 'RP-C123')
+            ->assertJsonPath('records.0.closingSign', '');
+    }
+
+    public function test_missing_upload_returns_400_with_original_error(): void
+    {
+        $response = $this->postJson('/api/extract');
+
+        $response
+            ->assertBadRequest()
+            ->assertExactJson([
+                'ok' => false,
+                'error' => 'Upload one PDF or XLSX file to extract.',
+            ]);
+    }
+
+    public function test_unsupported_extension_returns_422_with_original_error(): void
+    {
+        $file = UploadedFile::fake()->createWithContent('work-orders.txt', 'not a supported document');
+
+        $response = $this->post('/api/extract', ['file' => $file], ['Accept' => 'application/json']);
+
+        $response
+            ->assertUnprocessable()
+            ->assertExactJson([
+                'ok' => false,
+                'error' => 'Only valid PDF or XLSX files are accepted.',
+            ]);
+    }
+
+    public function test_pdf_extension_with_invalid_content_returns_422_with_diagnostics(): void
+    {
+        $file = UploadedFile::fake()->createWithContent('work-orders.pdf', 'not a PDF');
+
+        $response = $this->post('/api/extract', ['file' => $file], ['Accept' => 'application/json']);
+
+        $response
+            ->assertUnprocessable()
+            ->assertJsonPath('ok', false)
+            ->assertJsonPath('error', 'The uploaded file is not a valid PDF.')
+            ->assertJsonPath('diagnostics.fileType', 'pdf')
+            ->assertJsonPath('diagnostics.rejectedRows', 1)
+            ->assertJsonPath('diagnostics.sampleRejected.0', 'MIME type validation failed.');
+    }
+
+    public function test_xlsx_without_required_columns_returns_422_with_original_error_and_diagnostics(): void
+    {
+        $file = UploadedFile::fake()->createWithContent('work-orders.xlsx', 'not a workbook');
+
+        $response = $this->post('/api/extract', ['file' => $file], ['Accept' => 'application/json']);
+
+        $response
+            ->assertUnprocessable()
+            ->assertJsonPath('ok', false)
+            ->assertJsonPath('error', 'Required columns could not be identified safely from their contents.')
+            ->assertJsonPath('diagnostics.fileType', 'xlsx')
+            ->assertJsonPath('diagnostics.parsedRows', 0)
+            ->assertJsonPath('diagnostics.rejectedRows', 3);
+    }
+
+    public function test_unexpected_extraction_failure_returns_500_with_original_error(): void
+    {
+        $path = $this->spreadsheetFixture();
+        $file = new UploadedFile($path, 'work-orders.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', null, true);
+        $this->mock(ExtractionService::class)
+            ->shouldReceive('extractXlsx')
+            ->once()
+            ->andThrow(new RuntimeException('Unexpected failure'));
+
+        try {
+            $response = $this->post('/api/extract', ['file' => $file], ['Accept' => 'application/json']);
+        } finally {
+            unlink($path);
+        }
+
+        $response
+            ->assertInternalServerError()
+            ->assertExactJson([
+                'ok' => false,
+                'error' => 'The extraction service encountered an internal error. Check the PHP error log for details.',
+            ]);
+    }
+
+    private function spreadsheetFixture(): string
+    {
+        $headers = ['WO', 'Aircraft', 'Date', 'ATA', 'Description', 'Closing Sign', 'Closing Station'];
+        $rows = [
+            ['7654321', 'RP-C123', '12-Aug-2026', '52-10', 'INSPECT FORWARD SERVICE DOOR SEAL', 'ZXQ_77', 'MNL'],
+            ['100000001', 'RP-C123', '12-Aug-2026', '52-10', 'INSPECT FORWARD SERVICE DOOR SEAL SEQ 7654321', 'ZXQ_77', 'MNL'],
+            ['7654322', 'RP-C123', '13-Aug-2026', '33-40', 'REPLACE LEFT NAVIGATION LIGHT ASSEMBLY', 'TECH.42', 'CEB'],
+            ['100000002', 'RP-C123', '13-Aug-2026', '33-40', 'REPLACE LEFT NAVIGATION LIGHT ASSEMBLY', 'TECH.42', 'CEB'],
+            ['7654323', 'RP-C456', '14-Aug-2026', '21-30', 'PERFORM CABIN PRESSURE OPERATIONAL TEST', 'PILOT', 'XYZ'],
+            ['100000003', 'RP-C456', '14-Aug-2026', '21-30', 'PERFORM CABIN PRESSURE OPERATIONAL TEST', 'PILOT', 'XYZ'],
+        ];
+        $book = new Spreadsheet;
+        $sheet = $book->getActiveSheet();
+        foreach ($headers as $column => $header) {
+            $sheet->setCellValue([$column + 1, 1], $header);
+        }
+        foreach ($rows as $row => $values) {
+            foreach ($values as $column => $value) {
+                $sheet->setCellValueExplicit([$column + 1, $row + 2], $value, DataType::TYPE_STRING);
+            }
+        }
+        $path = tempnam(sys_get_temp_dir(), 'wom-api-').'.xlsx';
+        (new Xlsx($book))->save($path);
+        $book->disconnectWorksheets();
+
+        return $path;
+    }
+
+    private function pdfFixture(): string
+    {
+        $entries = [
+            [40, 760, 'W/O'], [140, 760, 'A/C'], [230, 760, 'Date'], [340, 760, 'ATA'], [430, 760, 'Description'],
+            [40, 730, '7654321'], [140, 730, 'RP-C123'], [230, 730, '12-Aug-2026'], [340, 730, '52-10'], [430, 730, 'INSPECT DOOR SEAL'],
+        ];
+        $operators = [];
+        foreach ($entries as [$x, $y, $text]) {
+            $operators[] = "BT /F1 10 Tf 1 0 0 1 {$x} {$y} Tm ({$text}) Tj ET";
+        }
+        $stream = implode("\n", $operators);
+        $objects = [
+            1 => '<< /Type /Catalog /Pages 2 0 R >>',
+            2 => '<< /Type /Pages /Kids [4 0 R] /Count 1 >>',
+            3 => '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+            4 => '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 900 800] /Resources << /Font << /F1 3 0 R >> >> /Contents 5 0 R >>',
+            5 => '<< /Length '.strlen($stream).">>\nstream\n{$stream}\nendstream",
+        ];
+        $pdf = "%PDF-1.4\n";
+        $offsets = [0];
+        foreach ($objects as $number => $object) {
+            $offsets[$number] = strlen($pdf);
+            $pdf .= "{$number} 0 obj\n{$object}\nendobj\n";
+        }
+        $xref = strlen($pdf);
+        $pdf .= "xref\n0 6\n0000000000 65535 f \n";
+        for ($number = 1; $number <= 5; $number++) {
+            $pdf .= sprintf('%010d 00000 n ', $offsets[$number])."\n";
+        }
+        $pdf .= "trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n{$xref}\n%%EOF\n";
+        $path = tempnam(sys_get_temp_dir(), 'wom-api-').'.pdf';
+        file_put_contents($path, $pdf);
+
+        return $path;
+    }
+}
