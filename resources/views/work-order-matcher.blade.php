@@ -134,7 +134,7 @@
         <div><strong>Work Order Matcher</strong><span>Layout-aware extraction and assisted record matching</span></div>
       </div>
       <div class="footer-details">
-        <a href="https://github.com/yanji0-0/WOMatcher" target="_blank" rel="noopener noreferrer" aria-label="Open Work Order Matcher on GitHub">
+        <a href="https://github.com/yanji0-0/womatcher-laravel" target="_blank" rel="noopener noreferrer" aria-label="Open Work Order Matcher on GitHub">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3.3-.4 6.8-1.6 6.8-7A5.4 5.4 0 0 0 19.4 4 5 5 0 0 0 19.3.5S18.2.1 15 1.8a13.4 13.4 0 0 0-7 0C4.8.1 3.7.5 3.7.5A5 5 0 0 0 3.6 4a5.4 5.4 0 0 0-1.4 3.7c0 5.3 3.5 6.5 6.8 7A4.8 4.8 0 0 0 8 18v4M8 19c-3 .9-3-1.5-4-2"/></svg>
           GitHub
         </a>
