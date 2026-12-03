@@ -138,6 +138,7 @@ test('keeps records when matching fails and exposes loading and validation error
 
     await page.locator('#sourceInput').setInputFiles({ name: 'invalid.pdf', mimeType: 'application/pdf', buffer: Buffer.from('not a PDF') });
     await expect(page.locator('#sourceFiles')).toContainText('Extraction failed');
+    await expect(page.locator('#sourceFiles')).toContainText('The uploaded file is not a valid PDF.');
     await expect(page.locator('#toastRegion')).toContainText('The uploaded file is not a valid PDF.');
 });
 
