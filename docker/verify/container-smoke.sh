@@ -54,6 +54,7 @@ docker run --rm \
 docker run --detach \
     --name "$container" \
     --publish "127.0.0.1:${port}:${port}" \
+    --tmpfs /tmp:rw,noexec,nosuid,size=64m,mode=1777 \
     --env "PORT=${port}" \
     --env "APP_KEY=${app_key}" \
     --env "APP_URL=http://127.0.0.1:${port}" \
