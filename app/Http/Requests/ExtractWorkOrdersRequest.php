@@ -5,6 +5,7 @@ namespace App\Http\Requests;
 use Illuminate\Contracts\Validation\Validator;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Http\Exceptions\HttpResponseException;
+use Symfony\Component\HttpFoundation\File\UploadedFile;
 
 class ExtractWorkOrdersRequest extends FormRequest
 {
@@ -27,24 +28,115 @@ class ExtractWorkOrdersRequest extends FormRequest
 
     protected function failedValidation(Validator $validator): never
     {
-        $hasUpload = array_key_exists('file', $this->allFiles());
+        $failedRules = array_map(
+            strtolower(...),
+            array_keys($validator->failed()['file'] ?? []),
+        );
         $file = $this->file('file');
-        $maximumBytes = config('womatcher.max_upload_kilobytes') * 1024;
 
-        if ($file !== null && $file->getSize() > $maximumBytes) {
-            $maximumMegabytes = sprintf('%g', $maximumBytes / 1024 / 1024);
+        if ($file instanceof UploadedFile && $file->getError() !== UPLOAD_ERR_OK) {
+            $uploadFailure = match ($file->getError()) {
+                UPLOAD_ERR_INI_SIZE => [
+                    'status' => 413,
+                    'error' => 'The upload exceeds the PHP upload_max_filesize limit.',
+                    'name' => 'UPLOAD_ERR_INI_SIZE',
+                ],
+                UPLOAD_ERR_FORM_SIZE => [
+                    'status' => 413,
+                    'error' => 'The upload exceeds the form upload limit.',
+                    'name' => 'UPLOAD_ERR_FORM_SIZE',
+                ],
+                UPLOAD_ERR_PARTIAL => [
+                    'status' => 400,
+                    'error' => 'The upload was interrupted before it completed. Please retry the upload.',
+                    'name' => 'UPLOAD_ERR_PARTIAL',
+                ],
+                UPLOAD_ERR_NO_TMP_DIR => [
+                    'status' => 500,
+                    'error' => 'The server could not create a temporary upload file. Please retry the upload.',
+                    'name' => 'UPLOAD_ERR_NO_TMP_DIR',
+                ],
+                UPLOAD_ERR_CANT_WRITE => [
+                    'status' => 500,
+                    'error' => 'The server could not save the temporary upload file. Please retry the upload.',
+                    'name' => 'UPLOAD_ERR_CANT_WRITE',
+                ],
+                UPLOAD_ERR_EXTENSION => [
+                    'status' => 500,
+                    'error' => 'The server stopped processing the upload. Please retry the upload.',
+                    'name' => 'UPLOAD_ERR_EXTENSION',
+                ],
+                default => [
+                    'status' => 400,
+                    'error' => 'The upload failed before it could be processed. Please retry the upload.',
+                    'name' => 'UPLOAD_ERR_UNKNOWN',
+                ],
+            };
 
-            throw new HttpResponseException(response()->json([
-                'ok' => false,
-                'error' => "The upload exceeds the {$maximumMegabytes} MB application limit.",
-            ], 413));
+            $this->respondWithUploadError(
+                $uploadFailure['status'],
+                $uploadFailure['error'],
+                $failedRules,
+                [
+                    'code' => $file->getError(),
+                    'name' => $uploadFailure['name'],
+                ],
+            );
         }
 
+        if (in_array('max', $failedRules, true)) {
+            $maximumBytes = config('womatcher.max_upload_kilobytes') * 1024;
+            $maximumMegabytes = sprintf('%g', $maximumBytes / 1024 / 1024);
+
+            $this->respondWithUploadError(
+                413,
+                "The upload exceeds the {$maximumMegabytes} MB application limit.",
+                $failedRules,
+            );
+        }
+
+        if (in_array('extensions', $failedRules, true)) {
+            $this->respondWithUploadError(
+                422,
+                'Unsupported file extension. Upload a PDF or XLSX file.',
+                $failedRules,
+            );
+        }
+
+        if (in_array('uploaded', $failedRules, true) || in_array('file', $failedRules, true)) {
+            $this->respondWithUploadError(
+                422,
+                'The uploaded file could not be validated. Please retry the upload.',
+                $failedRules,
+            );
+        }
+
+        $this->respondWithUploadError(
+            $file === null ? 400 : 422,
+            $file === null
+                ? 'Upload one PDF or XLSX file to extract.'
+                : 'The uploaded file could not be validated. Please retry the upload.',
+            $failedRules,
+        );
+    }
+
+    /**
+     * @param  array<int, string>  $failedRules
+     * @param  array{code: int, name: string}|null  $phpUploadError
+     */
+    private function respondWithUploadError(
+        int $status,
+        string $error,
+        array $failedRules,
+        ?array $phpUploadError = null,
+    ): never {
         throw new HttpResponseException(response()->json([
             'ok' => false,
-            'error' => $hasUpload
-                ? 'Only valid PDF or XLSX files are accepted.'
-                : 'Upload one PDF or XLSX file to extract.',
-        ], $hasUpload ? 422 : 400));
+            'error' => $error,
+            'diagnostics' => [
+                'failedRules' => $failedRules,
+                'phpUploadError' => $phpUploadError,
+            ],
+        ], $status));
     }
 }

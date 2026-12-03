@@ -61,6 +61,37 @@ class ExtractionControllerTest extends TestCase
             ->assertJsonPath('records.0.closingSign', '');
     }
 
+    public function test_unreadable_temporary_file_returns_500_with_diagnostics(): void
+    {
+        $path = $this->pdfFixture();
+        $file = new UploadedFile($path, 'work-orders.pdf', 'application/pdf', null, true);
+        $this->app->bind(ExtractionService::class, function () use ($path): ExtractionService {
+            unlink($path);
+
+            return \Mockery::mock(ExtractionService::class);
+        });
+
+        try {
+            $response = $this->post('/api/extract', ['file' => $file], ['Accept' => 'application/json']);
+        } finally {
+            if (is_file($path)) {
+                unlink($path);
+            }
+        }
+
+        $response
+            ->assertInternalServerError()
+            ->assertExactJson([
+                'ok' => false,
+                'error' => 'The uploaded file could not be read from temporary storage. Please retry the upload.',
+                'diagnostics' => [
+                    'stage' => 'temporary_file',
+                    'failedRules' => [],
+                    'phpUploadError' => null,
+                ],
+            ]);
+    }
+
     public function test_missing_upload_returns_400_with_original_error(): void
     {
         $response = $this->postJson('/api/extract');
@@ -70,6 +101,10 @@ class ExtractionControllerTest extends TestCase
             ->assertExactJson([
                 'ok' => false,
                 'error' => 'Upload one PDF or XLSX file to extract.',
+                'diagnostics' => [
+                    'failedRules' => ['required'],
+                    'phpUploadError' => null,
+                ],
             ]);
     }
 
@@ -83,7 +118,11 @@ class ExtractionControllerTest extends TestCase
             ->assertUnprocessable()
             ->assertExactJson([
                 'ok' => false,
-                'error' => 'Only valid PDF or XLSX files are accepted.',
+                'error' => 'Unsupported file extension. Upload a PDF or XLSX file.',
+                'diagnostics' => [
+                    'failedRules' => ['extensions'],
+                    'phpUploadError' => null,
+                ],
             ]);
     }
 

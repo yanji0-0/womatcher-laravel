@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\ExtractWorkOrdersRequest;
 use App\Services\ExtractionService;
 use Illuminate\Http\JsonResponse;
+use RuntimeException;
 use Throwable;
 
 class ExtractionController extends Controller
@@ -16,6 +17,20 @@ class ExtractionController extends Controller
         $file = $request->file('file');
         $path = $file->getRealPath();
         $extension = strtolower($file->getClientOriginalExtension());
+
+        if (! is_string($path) || ! is_readable($path)) {
+            report(new RuntimeException('The uploaded file is not readable from temporary storage.'));
+
+            return response()->json([
+                'ok' => false,
+                'error' => 'The uploaded file could not be read from temporary storage. Please retry the upload.',
+                'diagnostics' => [
+                    'stage' => 'temporary_file',
+                    'failedRules' => [],
+                    'phpUploadError' => null,
+                ],
+            ], 500);
+        }
 
         if ($extension === 'pdf' && mime_content_type($path) !== 'application/pdf') {
             return response()->json([

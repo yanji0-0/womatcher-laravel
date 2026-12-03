@@ -35,7 +35,12 @@ return Application::configure(basePath: dirname(__DIR__))
 
             return response()->json([
                 'ok' => false,
-                'error' => 'The upload is larger than the PHP server allows. Increase upload_max_filesize and post_max_size, then restart PHP.',
+                'error' => 'The request exceeds the PHP post_max_size limit. Reduce the upload or increase post_max_size and the upstream request-body limit.',
+                'diagnostics' => [
+                    'failedRules' => [],
+                    'phpUploadError' => null,
+                    'serverLimit' => 'post_max_size',
+                ],
             ], 413);
         });
     })->create();

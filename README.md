@@ -74,6 +74,8 @@ Never commit `.env` files or secrets. Do not regenerate `APP_KEY` at container s
 
 The application accepts one PDF/XLSX at a time. Laravel limits files to 25 MB; PHP and NGINX allow 27 MB bodies for multipart overhead. Uploads use `/tmp/womatcher`, which is private to `www-data` and ephemeral. Requests rejected by NGINX/PHP before Laravel runs may not receive Laravel's JSON 413 response.
 
+Extraction validation errors include `diagnostics.failedRules`; PHP upload failures also include the numeric and symbolic PHP upload error code. Requests rejected at `post_max_size` identify that server limit separately. Check the web/FPM PHP configuration and temporary-directory permissions when diagnosing deployed uploads; CLI `php -i` values may differ.
+
 Render's filesystem is ephemeral by default. That is intentional: uploads, rate-limit counters, and runtime caches need not survive restarts. Do not add persistent storage for operational documents.
 
 ## Free-tier limitations

@@ -20,6 +20,52 @@ class ProcessingRequestSecurityTest extends TestCase
             ->assertExactJson([
                 'ok' => false,
                 'error' => 'The upload exceeds the 1 MB application limit.',
+                'diagnostics' => [
+                    'failedRules' => ['max'],
+                    'phpUploadError' => null,
+                ],
+            ]);
+    }
+
+    public function test_extract_returns_413_when_php_rejects_file_size_before_temporary_file_is_created(): void
+    {
+        $file = $this->failedUpload('oversized.pdf', UPLOAD_ERR_INI_SIZE);
+
+        $response = $this->post('/api/extract', ['file' => $file], ['Accept' => 'application/json']);
+
+        $response
+            ->assertStatus(413)
+            ->assertExactJson([
+                'ok' => false,
+                'error' => 'The upload exceeds the PHP upload_max_filesize limit.',
+                'diagnostics' => [
+                    'failedRules' => ['uploaded'],
+                    'phpUploadError' => [
+                        'code' => UPLOAD_ERR_INI_SIZE,
+                        'name' => 'UPLOAD_ERR_INI_SIZE',
+                    ],
+                ],
+            ]);
+    }
+
+    public function test_extract_returns_500_when_php_cannot_create_a_temporary_upload_file(): void
+    {
+        $file = $this->failedUpload('work-orders.pdf', UPLOAD_ERR_NO_TMP_DIR);
+
+        $response = $this->post('/api/extract', ['file' => $file], ['Accept' => 'application/json']);
+
+        $response
+            ->assertInternalServerError()
+            ->assertExactJson([
+                'ok' => false,
+                'error' => 'The server could not create a temporary upload file. Please retry the upload.',
+                'diagnostics' => [
+                    'failedRules' => ['uploaded'],
+                    'phpUploadError' => [
+                        'code' => UPLOAD_ERR_NO_TMP_DIR,
+                        'name' => 'UPLOAD_ERR_NO_TMP_DIR',
+                    ],
+                ],
             ]);
     }
 
@@ -79,5 +125,13 @@ class ProcessingRequestSecurityTest extends TestCase
                 'ok' => false,
                 'error' => 'Too many processing requests. Please wait before trying again.',
             ]);
+    }
+
+    private function failedUpload(string $name, int $error): UploadedFile
+    {
+        $path = tempnam(sys_get_temp_dir(), 'wom-upload-');
+        unlink($path);
+
+        return new UploadedFile($path, $name, 'application/pdf', $error, true);
     }
 }
