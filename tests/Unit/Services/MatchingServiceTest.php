@@ -3,6 +3,7 @@
 namespace Tests\Unit\Services;
 
 use App\Services\MatchingService;
+use App\Services\WorkOrderReferenceService;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -20,42 +21,89 @@ class MatchingServiceTest extends TestCase
     {
         return [
             'all mandatory fields match' => [[], [], 'Confirmed'],
-            'date mismatch' => [[], ['date' => '2026-10-29'], 'Needs Review'],
-            'closing sign mismatch' => [[], ['closingSign' => 'A+02571'], 'Needs Review'],
-            'closing station mismatch' => [[], ['closingStation' => 'MNL'], 'Needs Review'],
-            'description mismatch' => [[], ['description' => 'UNRELATED ENGINE OIL FILTER REPLACEMENT'], 'Unmatched'],
+            'date mismatch does not block a direct reference' => [[], ['date' => '2026-10-29'], 'Confirmed'],
+            'closing sign mismatch does not block a direct reference' => [[], ['closingSign' => 'A+02571'], 'Confirmed'],
+            'closing station mismatch does not block a direct reference' => [[], ['closingStation' => 'MNL'], 'Confirmed'],
+            'unrelated description with no Sequence reference' => [[], ['description' => 'UNRELATED ENGINE OIL FILTER REPLACEMENT'], 'Unmatched'],
             'minor spelling mistake' => [[], [], 'Confirmed'],
-            'missing closing sign' => [[], ['closingSign' => ''], 'Needs Review'],
-            'missing closing station' => [[], ['closingStation' => ''], 'Needs Review'],
-            'direct reference conflicting date' => [[], ['date' => '2026-10-29'], 'Needs Review'],
-            'direct reference conflicting sign' => [[], ['closingSign' => 'A+02571'], 'Needs Review'],
+            'missing closing sign does not block a direct reference' => [[], ['closingSign' => ''], 'Confirmed'],
+            'missing closing station does not block a direct reference' => [[], ['closingStation' => ''], 'Confirmed'],
+            'direct reference with conflicting date' => [[], ['date' => '2026-10-29'], 'Confirmed'],
+            'direct reference with conflicting sign' => [[], ['closingSign' => 'A+02571'], 'Confirmed'],
         ];
     }
 
     #[DataProvider('mismatchEvidenceCases')]
-    public function test_reports_mandatory_mismatch_evidence(array $elbChanges, string $expectedFailure): void
+    public function test_reports_metadata_differences_without_treating_them_as_blockers(array $elbChanges, string $expectedField): void
     {
         $match = $this->strictPair([], $elbChanges);
 
-        $this->assertContains($expectedFailure, $match['evidence']['mandatoryFailures']);
+        $this->assertSame('Confirmed', $match['status']);
+        $this->assertSame('differs', $match['evidence'][$expectedField]);
     }
 
     public static function mismatchEvidenceCases(): array
     {
         return [
-            'date mismatch' => [['date' => '2026-10-29'], 'Date mismatch'],
-            'closing sign mismatch' => [['closingSign' => 'A+02571'], 'Closing sign mismatch'],
-            'closing station mismatch' => [['closingStation' => 'MNL'], 'Closing station mismatch'],
+            'issue date mismatch' => [['date' => '2026-10-29'], 'issueDate'],
+            'closing sign mismatch' => [['closingSign' => 'A+02571'], 'closingSign'],
+            'closing station mismatch' => [['closingStation' => 'MNL'], 'closingStation'],
         ];
     }
 
-    public function test_reports_all_blocking_reasons_for_reported_example(): void
+    public function test_reports_independent_metadata_differences_for_reported_example(): void
     {
         $match = $this->strictPair([], ['date' => '2026-10-29', 'closingSign' => 'A+02571']);
 
-        $this->assertSame('Needs Review', $match['status']);
-        $this->assertContains('Date mismatch', $match['evidence']['mandatoryFailures']);
-        $this->assertContains('Closing sign mismatch', $match['evidence']['mandatoryFailures']);
+        $this->assertSame('Confirmed', $match['status']);
+        $this->assertSame('differs', $match['evidence']['issueDate']);
+        $this->assertSame('differs', $match['evidence']['closingSign']);
+    }
+
+    public function test_normalizes_reference_format_without_discarding_user_sign_spaces_or_punctuation(): void
+    {
+        $caseAndOuterWhitespaceMatch = $this->strictPair(
+            ['closingSign' => 'QX CREW', 'closingStation' => 'Z Z Z'],
+            ['closingSign' => ' qx crew ', 'closingStation' => 'ZZZ']
+        );
+        $internalSpaceDiffers = $this->strictPair(
+            ['closingSign' => 'QX CREW'],
+            ['closingSign' => 'QXCREW']
+        );
+        $punctuationDiffers = $this->strictPair(
+            ['closingSign' => 'OPS.01'],
+            ['closingSign' => 'OPS01']
+        );
+
+        $this->assertSame('matches', $caseAndOuterWhitespaceMatch['evidence']['closingSign']);
+        $this->assertSame('matches', $caseAndOuterWhitespaceMatch['evidence']['closingStation']);
+        $this->assertSame('differs', $internalSpaceDiffers['evidence']['closingSign']);
+        $this->assertSame('differs', $punctuationDiffers['evidence']['closingSign']);
+    }
+
+    public function test_does_not_auto_confirm_when_recognized_station_and_sign_are_the_only_shared_evidence(): void
+    {
+        $references = new WorkOrderReferenceService(dirname(__DIR__, 2).DIRECTORY_SEPARATOR.'Fixtures'.DIRECTORY_SEPARATOR.'reference-data.json');
+        $matches = (new MatchingService($references))->matchRecords([
+            [
+                'identifier' => '7012345',
+                'type' => 'Sequence',
+                'description' => 'REPLACE DISPLAY MODULE',
+                'closingSign' => 'SYN+00007',
+                'closingStation' => 'ZZZ',
+            ],
+            [
+                'identifier' => '101234567',
+                'type' => 'ELB WO',
+                'description' => 'INSPECT OXYGEN MASK',
+                'closingSign' => 'syn+00007',
+                'closingStation' => 'z z z',
+            ],
+        ]);
+
+        $this->assertSame('Unmatched', $matches[0]['status']);
+        $this->assertSame('RECOGNIZED', $matches[0]['evidence']['sequenceClosingSignReferenceStatus']);
+        $this->assertSame('RECOGNIZED', $matches[0]['evidence']['elbClosingStationReferenceStatus']);
     }
 
     public function test_blocks_automatic_selection_when_multiple_candidates_are_valid(): void
@@ -71,7 +119,7 @@ class MatchingServiceTest extends TestCase
         $this->assertSame('Needs Review', $matches[0]['status']);
     }
 
-    public function test_does_not_assign_an_elb_work_order_twice(): void
+    public function test_keeps_indistinguishable_sequence_candidates_in_review_instead_of_double_assignment(): void
     {
         $records = [
             ['identifier' => '7000001', 'type' => 'Sequence', 'date' => '2026-08-12', 'description' => 'CHECK LANDING LIGHT', 'closingSign' => 'TECH-1', 'closingStation' => 'MNL'],
@@ -82,7 +130,7 @@ class MatchingServiceTest extends TestCase
         $matches = (new MatchingService)->matchRecords($records);
         $confirmed = array_filter($matches, fn (array $match): bool => $match['status'] === 'Confirmed');
 
-        $this->assertCount(1, $confirmed);
+        $this->assertCount(0, $confirmed);
     }
 
     public function test_does_not_confirm_conflicting_direct_references(): void

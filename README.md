@@ -68,7 +68,11 @@ Render supplies `PORT`; the startup script maps it to NGINX. TLS terminates at R
 | `QUEUE_CONNECTION` | Yes | `sync` |
 | `WOM_MAX_UPLOAD_KILOBYTES` | No | `25600` (25 MB) |
 | `WOM_MAX_MATCH_RECORDS` | No | `5000` |
+| `WOM_DATE_SEARCH_WINDOW_DAYS` | No | `2` |
+| `WOM_DESCRIPTION_SIMILARITY_THRESHOLD` | No | `78` |
 | `WOM_PROCESSING_REQUESTS_PER_MINUTE` | No | `30` per client IP |
+| `WOM_REFERENCE_DATA_PATH` | No | Private combined reference JSON path; defaults to `storage/app/private/reference/womatcher_reference_data.json` |
+| `WOM_USER_SIGNS_PATH` | No | Optional separate private JSON file containing the complete user-sign list |
 | `PHP_UPLOAD_MAX_FILE_SIZE` | No | `25M` |
 | `PHP_POST_MAX_SIZE` | No | `27M` for multipart overhead |
 | `NGINX_CLIENT_MAX_BODY_SIZE` | No | `27M` |
@@ -101,6 +105,20 @@ The application accepts one PDF/XLSX at a time. Laravel limits files to 25 MB; P
 Extraction validation errors include `diagnostics.failedRules`; PHP upload failures also include the numeric and symbolic PHP upload error code. Requests rejected at `post_max_size` identify that server limit separately. Check the web/FPM PHP configuration and temporary-directory permissions when diagnosing deployed uploads; CLI `php -i` values may differ.
 
 Render's filesystem is ephemeral by default. That is intentional: uploads, rate-limit counters, and runtime caches need not survive restarts. Do not add persistent storage for operational documents.
+
+## Private reference data
+
+The optional station and user-sign references are read from a private JSON file, never from the database, frontend bundle, or Docker image. The default local path is `storage/app/private/reference/womatcher_reference_data.json`; it is ignored by Git and excluded from the Docker build context. Keep the supplied file in that location locally, or provision it through a trusted runtime secret-file/volume mechanism and set `WOM_REFERENCE_DATA_PATH` to its absolute path outside `public/`. Do not place the JSON contents in an environment variable or commit it.
+
+The combined JSON must contain `closing_stations` and `user_signs` string arrays. If signs are provided as a separate file, set `WOM_USER_SIGNS_PATH` to a JSON string array or an object containing `user_signs`. Both paths are read once per extraction or matching operation. On ephemeral or multi-instance hosts, provision the file for every instance and after every restart; do not copy it into the application image. If one or both files are missing, malformed, empty, unreadable, invalid, or in a public directory, the corresponding reference check reports `UNAVAILABLE` and existing structural extraction continues. Safe diagnostics report availability and counts, never identifiers or filesystem paths.
+
+Reference membership can increase extraction column confidence, but it does not change matching scores or thresholds. Stations are compared using case- and whitespace-insensitive exact values. User Signs are case-insensitive, but punctuation and internal spaces remain significant. Unknown or missing metadata is retained for review and does not invalidate a record; `ISSUE_STATION` is not checked against the Closing Station list.
+
+## Extraction and matching
+
+The extractor returns the standardized work-order fields, including `WO_NUMBER`, `AC_REG`, `HEADER`, `TEXT`, issue and closing dates, stations, and closing sign. For older clients and extracted records, `date` remains a compatibility alias for `issueDate` only; it is never interpreted as `closingDate`. When no exact Sequence reference is available, matching uses the independently indexed dates, stations, aircraft, technical references, and description evidence. Direct Sequence references in HEADER/TEXT can still be considered when they fall outside the configured date search window.
+
+`WOM_DATE_SEARCH_WINDOW_DAYS` configures the supporting date-index window for non-reference candidates (default `2`, bounded from `0` to `365`). `WOM_DESCRIPTION_SIMILARITY_THRESHOLD` configures the minimum description similarity for a non-reference candidate (default `78`, bounded from `60` to `100`). A unique direct reference is prioritized, but aircraft conflicts, conflicting technical references, duplicate references, or competing assignments remain in the review queue. Missing metadata is treated as unavailable evidence rather than a mismatch.
 
 ## Free-tier limitations
 

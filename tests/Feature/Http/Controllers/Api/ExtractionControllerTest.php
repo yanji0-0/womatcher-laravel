@@ -5,6 +5,7 @@ namespace Tests\Feature\Http\Controllers\Api;
 use App\Exceptions\ExtractionException;
 use App\Models\User;
 use App\Services\ExtractionService;
+use App\Services\WorkOrderReferenceService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use PhpOffice\PhpSpreadsheet\Cell\DataType;
@@ -17,9 +18,13 @@ class ExtractionControllerTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_valid_xlsx_upload_returns_200_with_original_response_structure(): void
+    public function test_valid_xlsx_upload_returns_200_with_normalized_fields_and_legacy_aliases(): void
     {
         $this->actingAs(User::factory()->create());
+        $this->app->instance(
+            WorkOrderReferenceService::class,
+            new WorkOrderReferenceService(base_path('tests/Fixtures/reference-data.json'))
+        );
         $path = $this->spreadsheetFixture();
         $file = new UploadedFile($path, 'work-orders.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', null, true);
 
@@ -36,16 +41,19 @@ class ExtractionControllerTest extends TestCase
             ->assertOk()
             ->assertExactJsonStructure([
                 'ok',
-                'records' => ['*' => ['identifier', 'woNumber', 'type', 'ac', 'aircraft', 'date', 'ata', 'description', 'closingSign', 'closingStation', 'page', 'row', 'valid', 'reviewReasons']],
-                'diagnostics' => ['fileType', 'characters', 'detectedIdentifiers', 'parsedRows', 'successfulRows', 'partialRows', 'rejectedRows', 'sampleRejected', 'warnings', 'development', 'columnInference'],
+                'records' => ['*' => ['identifier', 'woNumber', 'type', 'recordType', 'aircraftRegistration', 'aircraft', 'ac', 'defectId', 'state', 'header', 'text', 'issueDate', 'issueDateOriginal', 'issueStation', 'closingDate', 'closingDateOriginal', 'closingSign', 'closingSignReferenceStatus', 'closingStation', 'closingStationReferenceStatus', 'esignDoc', 'closedUsingDesktop', 'closedUsingAme', 'date', 'ata', 'description', 'sourcePage', 'sourceRow', 'page', 'row', 'sourceText', 'valid', 'reviewReasons']],
+                'diagnostics' => ['fileType', 'characters', 'detectedIdentifiers', 'parsedRows', 'successfulRows', 'partialRows', 'rejectedRows', 'sampleRejected', 'warnings', 'development', 'referenceData' => ['status', 'closingStations' => ['status', 'count', 'uniqueCount', 'duplicateCount', 'normalizationCollisionCount', 'reason'], 'userSigns' => ['status', 'count', 'uniqueCount', 'duplicateCount', 'normalizationCollisionCount', 'reason'], 'loadMilliseconds'], 'columnInference'],
                 'preview' => ['sheet', 'rows', 'totalRows', 'totalColumns', 'truncated'],
             ])
             ->assertJsonPath('ok', true)
             ->assertJsonPath('diagnostics.fileType', 'xlsx')
+            ->assertJsonPath('diagnostics.referenceData.status', 'AVAILABLE')
+            ->assertJsonPath('diagnostics.referenceData.closingStations.count', 4)
             ->assertJsonPath('diagnostics.parsedRows', 6)
             ->assertJsonPath('records.0.identifier', '7654321')
             ->assertJsonPath('records.0.aircraft', 'RP-C123')
-            ->assertJsonPath('records.0.date', '2026-08-12');
+            ->assertJsonPath('records.0.date', '2026-08-12')
+            ->assertDontSee('SYN+00007');
     }
 
     public function test_valid_pdf_upload_returns_200_with_normalized_records(): void

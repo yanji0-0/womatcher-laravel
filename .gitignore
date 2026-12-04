@@ -30,6 +30,7 @@
 /storage/*.key
 /storage/app/private/*
 !/storage/app/private/.gitignore
+/storage/app/private/reference/
 /storage/app/tmp
 /storage/app/uploads
 /storage/pail

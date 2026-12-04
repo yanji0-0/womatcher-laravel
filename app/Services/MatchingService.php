@@ -2,8 +2,12 @@
 
 namespace App\Services;
 
+use DateTimeImmutable;
+
 class MatchingService
 {
+    public function __construct(private ?WorkOrderReferenceService $referenceData = null) {}
+
     /** @param array<int, array<string, mixed>> $records */
     public function matchRecords(array $records): array
     {
@@ -14,183 +18,291 @@ class MatchingService
     public function matchRecordsDetailed(array $records): array
     {
         $started = hrtime(true);
+        $referenceData = $this->referenceData();
+        $referenceData->diagnostics();
         $records = $this->prepareMatchingRecords($records);
         $preparedAt = hrtime(true);
-        $sequences = array_values(array_filter($records, fn (array $record): bool => $record['type'] === 'Sequence'));
-        $elbs = array_values(array_filter($records, fn (array $record): bool => $record['type'] === 'ELB WO'));
+        $sequences = array_values(array_filter($records, static fn (array $record): bool => $record['_kind'] === 'Sequence'));
+        $elbs = array_values(array_filter($records, static fn (array $record): bool => $record['_kind'] === 'ELB WO'));
+        $sequenceCounts = array_count_values(array_column($sequences, 'identifier'));
+        $elbCounts = array_count_values(array_column($elbs, 'identifier'));
+        $sequenceIdentifiers = array_fill_keys(array_keys($sequenceCounts), true);
+        $indexes = [
+            'issueDate' => [],
+            'closingDate' => [],
+            'aircraftRegistration' => [],
+            'issueStation' => [],
+            'closingStation' => [],
+            'closingSign' => [],
+            'token' => [],
+        ];
         $elbByIndex = [];
-        $sequenceIds = [];
-        foreach ($sequences as $sequence) {
-            $sequenceIds[$sequence['identifier']] = true;
-        }
-        $indexes = ['date' => [], 'aircraft' => [], 'ata' => [], 'closingSign' => [], 'closingStation' => [], 'token' => []];
         $directBySequence = [];
-        $directReferenceConflict = [];
         foreach ($elbs as $elb) {
             $index = $elb['_index'];
+            $elb['_validReferences'] = array_values(array_filter(
+                $elb['_references'],
+                static fn (string $reference): bool => isset($sequenceIdentifiers[$reference])
+            ));
+            $elb['_directReferenceConflict'] = count($elb['_validReferences']) > 1;
             $elbByIndex[$index] = $elb;
-            foreach (['date', 'aircraft', 'ata', 'closingSign', 'closingStation'] as $field) {
-                $value = strtoupper(trim((string) $elb[$field]));
-                if ($value !== '') {
+            foreach (array_keys($indexes) as $field) {
+                if ($field === 'token') {
+                    continue;
+                }
+                $value = $field === 'issueDate' || $field === 'closingDate'
+                    ? $elb[$field]
+                    : mb_strtoupper(trim((string) $elb[$field]), 'UTF-8');
+                if ($value !== '' && $value !== null) {
                     $indexes[$field][$value][] = $index;
                 }
             }
             foreach ($elb['_tokens'] as $token => $_) {
                 $indexes['token'][$token][] = $index;
             }
-            $validReferences = array_values(array_filter($elb['_references'], fn (string $reference): bool => isset($sequenceIds[$reference])));
-            foreach ($validReferences as $reference) {
+            foreach ($elb['_validReferences'] as $reference) {
                 $directBySequence[$reference][] = $index;
-            }
-            if (count($validReferences) > 1) {
-                $directReferenceConflict[$index] = true;
             }
         }
         $indexedAt = hrtime(true);
-        $usedElbs = [];
-        $matches = [];
+        $dateWindow = $this->dateSearchWindowDays();
+        $descriptionThreshold = $this->descriptionSimilarityThreshold();
+        $maximumPostingSize = max(80, (int) ceil(count($elbs) * 0.18));
+        $maxFuzzy = 12;
         $candidatePairs = 0;
         $shortlistedPairs = 0;
         $fuzzyComparisons = 0;
-        $maxCandidates = 60;
-        $maxFuzzy = 12;
-        $descriptionThreshold = $this->descriptionSimilarityThreshold();
+        $analyses = [];
+        $eligibleByElb = [];
 
         foreach ($sequences as $sequence) {
-            $directIndexes = $directBySequence[$sequence['identifier']] ?? [];
-            $poolScores = [];
+            $directIndexes = array_values(array_unique($directBySequence[$sequence['identifier']] ?? []));
+            $candidateScores = [];
             foreach ($directIndexes as $index) {
-                $poolScores[$index] = 1000.0;
+                $candidateScores[$index] = 10000.0;
             }
-            foreach (['date' => 24.0, 'aircraft' => 10.0, 'ata' => 8.0, 'closingSign' => 7.0, 'closingStation' => 6.0] as $field => $weight) {
-                $value = strtoupper(trim((string) $sequence[$field]));
-                if ($value !== '') {
-                    $this->addCandidateIndexes($poolScores, $indexes[$field][$value] ?? [], $weight, $usedElbs);
+
+            foreach (['aircraftRegistration' => 12.0, 'issueStation' => 6.0, 'closingStation' => 6.0, 'closingSign' => 6.0] as $field => $weight) {
+                $value = mb_strtoupper(trim((string) $sequence[$field]), 'UTF-8');
+                $posting = $indexes[$field][$value] ?? [];
+                if ($value === '' || count($posting) > $maximumPostingSize) {
+                    continue;
+                }
+                foreach ($posting as $index) {
+                    $candidateScores[$index] = ($candidateScores[$index] ?? 0.0) + $weight;
                 }
             }
-            if ($sequence['_dateTimestamp'] !== null) {
-                foreach ([-2, -1, 1, 2] as $offset) {
-                    $nearDate = gmdate('Y-m-d', $sequence['_dateTimestamp'] + $offset * 86400);
-                    $this->addCandidateIndexes($poolScores, $indexes['date'][$nearDate] ?? [], 5.0 - abs($offset), $usedElbs);
+            foreach (['issueDate', 'closingDate'] as $field) {
+                $date = $sequence[$field];
+                if ($date === null) {
+                    continue;
+                }
+                $timestamp = strtotime($date.' UTC');
+                if ($timestamp === false) {
+                    continue;
+                }
+                for ($offset = -$dateWindow; $offset <= $dateWindow; $offset++) {
+                    $nearDate = gmdate('Y-m-d', $timestamp + ($offset * 86400));
+                    $weight = 15.0 / (1 + abs($offset));
+                    $posting = $indexes[$field][$nearDate] ?? [];
+                    if (count($posting) > $maximumPostingSize) {
+                        continue;
+                    }
+                    foreach ($posting as $index) {
+                        $candidateScores[$index] = ($candidateScores[$index] ?? 0.0) + $weight;
+                    }
                 }
             }
             foreach ($sequence['_tokens'] as $token => $_) {
                 $posting = $indexes['token'][$token] ?? [];
-                if (count($posting) > max(80, (int) ceil(count($elbs) * 0.18))) {
+                if (count($posting) > $maximumPostingSize) {
                     continue;
                 }
-                $this->addCandidateIndexes($poolScores, $posting, 4.0, $usedElbs);
-            }
-            $strictIndexes = null;
-            foreach (['date', 'closingSign', 'closingStation'] as $field) {
-                $value = strtoupper(trim((string) $sequence[$field]));
-                if ($value === '') {
-                    $strictIndexes = [];
-                    break;
+                foreach ($posting as $index) {
+                    $candidateScores[$index] = ($candidateScores[$index] ?? 0.0) + 10.0;
                 }
-                $fieldIndexes = $indexes[$field][$value] ?? [];
-                $strictIndexes = $strictIndexes === null ? $fieldIndexes : array_values(array_intersect($strictIndexes, $fieldIndexes));
             }
-            $strictIndexes ??= [];
-            foreach ($strictIndexes as $index) {
-                $poolScores[$index] = ($poolScores[$index] ?? 0.0) + 500.0;
-            }
-            $strictPoolExceedsFuzzyLimit = count($strictIndexes) > $maxFuzzy;
-            $candidatePairs += count($poolScores);
-            foreach ($poolScores as $index => &$preScore) {
-                $preScore += $this->tokenDice($sequence['_tokens'], $elbByIndex[$index]['_tokens']) * 0.55;
-            }
-            unset($preScore);
-            arsort($poolScores, SORT_NUMERIC);
-            $poolScores = array_slice($poolScores, 0, $maxCandidates, true);
-            $shortlistedPairs += count($poolScores);
-            $fuzzyIndexes = array_slice(array_keys($poolScores), 0, $maxFuzzy);
+
+            $candidatePairs += count($candidateScores);
+
+            $nonDirectScores = array_diff_key($candidateScores, array_fill_keys($directIndexes, true));
+            arsort($nonDirectScores, SORT_NUMERIC);
+            $remainingFuzzyComparisons = max(0, $maxFuzzy - count($directIndexes));
+            $truncatedScores = array_slice($nonDirectScores, $remainingFuzzyComparisons, null, true);
+            $topScores = array_slice($nonDirectScores, 0, $remainingFuzzyComparisons, true);
+            $candidateLimitMayHideAlternatives = $topScores !== []
+                && $truncatedScores !== []
+                && reset($truncatedScores) >= reset($topScores) * 0.8;
+            $selectedIndexes = array_values(array_unique(array_merge($directIndexes, array_keys($topScores))));
+            $shortlistedPairs += count($selectedIndexes);
+
             $candidates = [];
-            foreach ($fuzzyIndexes as $elbIndex) {
-                $elb = $elbByIndex[$elbIndex];
-                $textScore = $this->optimizedDescriptionSimilarity($sequence, $elb, $sequence['identifier']);
+            foreach ($selectedIndexes as $index) {
+                $elb = $elbByIndex[$index];
+                $directReference = in_array($index, $directIndexes, true);
+                $evidence = $this->candidateEvidence($sequence, $elb, $directReference, $dateWindow);
                 $fuzzyComparisons++;
-                $states = [];
-                foreach (['date', 'closingSign', 'closingStation', 'aircraft', 'ata'] as $field) {
-                    $states[$field] = $this->comparableEvidence($sequence, $elb, $field);
+                $failures = [];
+                if (($sequenceCounts[$sequence['identifier']] ?? 0) > 1) {
+                    $failures[] = 'Duplicate Sequence number makes the candidate ambiguous';
                 }
-                $descriptionState = $textScore >= $descriptionThreshold ? 'similar' : 'differs';
-                $directReference = in_array($elbIndex, $directIndexes, true);
-                $referenceConflict = isset($directReferenceConflict[$elbIndex]);
-                $alreadyAssigned = isset($usedElbs[$elbIndex]);
-                $mandatoryFailures = [];
-                foreach (['date' => 'Date', 'closingStation' => 'Closing station', 'closingSign' => 'Closing sign'] as $field => $label) {
-                    if ($states[$field] === 'unavailable') {
-                        $mandatoryFailures[] = "{$label} missing";
-                    } elseif ($states[$field] === 'differs') {
-                        $mandatoryFailures[] = "{$label} mismatch";
+                if (($elbCounts[$elb['identifier']] ?? 0) > 1) {
+                    $failures[] = 'Duplicate ELB work-order number makes the candidate ambiguous';
+                }
+                if ($evidence['aircraft'] === 'differs') {
+                    $failures[] = 'Aircraft registration conflict';
+                }
+                if ($evidence['conflictingTechnicalReferences'] !== []) {
+                    $failures[] = 'Conflicting technical references';
+                }
+
+                if ($directReference) {
+                    if (count($directBySequence[$sequence['identifier']] ?? []) > 1) {
+                        $failures[] = 'Multiple ELB records reference this Sequence number';
+                    }
+                    if ($elb['_directReferenceConflict']) {
+                        $failures[] = 'ELB contains multiple current Sequence references';
+                    }
+                } else {
+                    if ($elb['_validReferences'] !== []) {
+                        $failures[] = 'ELB explicitly references a different Sequence number';
+                    }
+                    if ($evidence['descriptionSimilarity'] < $descriptionThreshold) {
+                        $failures[] = 'Description below similarity threshold';
+                    }
+                    if ($evidence['supportingEvidenceCount'] === 0) {
+                        $failures[] = 'Description similarity alone is insufficient';
                     }
                 }
-                if ($descriptionState !== 'similar') {
-                    $mandatoryFailures[] = 'Description below similarity threshold';
-                }
-                if ($states['aircraft'] === 'differs') {
-                    $mandatoryFailures[] = 'Aircraft mismatch';
-                }
-                if ($referenceConflict) {
-                    $mandatoryFailures[] = 'Conflicting direct Sequence references';
-                }
-                if ($alreadyAssigned) {
-                    $mandatoryFailures[] = 'ELB WO already assigned';
-                }
-                $mandatoryPass = $mandatoryFailures === [];
-                $score = round(min(99.0, $textScore * 0.70
-                    + ($states['date'] === 'matches' ? 10 : 0)
-                    + ($states['closingStation'] === 'matches' ? 7 : 0)
-                    + ($states['closingSign'] === 'matches' ? 7 : 0)
-                    + ($directReference ? 5 : 0)), 1);
-                $evidence = [
-                    'date' => $states['date'], 'description' => $descriptionState,
-                    'descriptionSimilarity' => $textScore, 'descriptionThreshold' => $descriptionThreshold,
-                    'closingStation' => $states['closingStation'], 'closingSign' => $states['closingSign'],
-                    'aircraft' => $states['aircraft'], 'ata' => $states['ata'],
-                    'directReference' => $directReference, 'mandatoryFailures' => $mandatoryFailures,
+
+                $score = $this->candidateScore($evidence, $directReference);
+                $candidates[] = [
+                    'elb' => $elb['identifier'],
+                    'elbIndex' => $index,
+                    'score' => $score,
+                    'directReference' => $directReference,
+                    'eligible' => $failures === [],
+                    'failures' => array_values(array_unique($failures)),
+                    'evidence' => $evidence,
                 ];
-                $candidates[] = compact('elb', 'elbIndex', 'score', 'textScore', 'states', 'mandatoryPass', 'directReference', 'alreadyAssigned', 'evidence');
             }
-            usort($candidates, fn (array $left, array $right): int => $right['score'] <=> $left['score']);
-            $passing = array_values(array_filter($candidates, fn (array $candidate): bool => $candidate['mandatoryPass']));
+
+            usort($candidates, static fn (array $left, array $right): int => ($right['score'] <=> $left['score']) ?: strnatcmp($left['elb'], $right['elb']));
+            foreach ($candidates as $candidate) {
+                if ($candidate['eligible']) {
+                    $eligibleByElb[$candidate['elbIndex']][] = $sequence['_index'];
+                }
+            }
+            $analyses[$sequence['_index']] = [
+                'sequence' => $sequence,
+                'candidates' => $candidates,
+                'directReferenceFound' => $directIndexes !== [],
+                'candidateLimitMayHideAlternatives' => $candidateLimitMayHideAlternatives,
+            ];
+        }
+
+        foreach ($analyses as &$analysis) {
+            foreach ($analysis['candidates'] as &$candidate) {
+                if (! $candidate['eligible']) {
+                    continue;
+                }
+                if (count(array_unique($eligibleByElb[$candidate['elbIndex']] ?? [])) > 1) {
+                    $candidate['eligible'] = false;
+                    $candidate['failures'][] = 'ELB work order competes with multiple Sequence records';
+                }
+            }
+            unset($candidate);
+        }
+        unset($analysis);
+
+        $matches = [];
+        $referencedElbIndexes = [];
+        foreach ($analyses as $analysis) {
+            $sequence = $analysis['sequence'];
+            $candidates = $analysis['candidates'];
+            $passing = array_values(array_filter($candidates, static fn (array $candidate): bool => $candidate['eligible']));
             $best = $passing[0] ?? $candidates[0] ?? null;
-            if (count($passing) === 1 && ! $strictPoolExceedsFuzzyLimit) {
-                $usedElbs[$best['elbIndex']] = true;
-                $matches[] = $this->makeMatch('m-'.$sequence['identifier'], $sequence['identifier'], $best['elb']['identifier'], $best['score'], 'Confirmed', 'All mandatory fields match and the candidate is unique.', $best['evidence']);
-            } elseif (count($passing) > 1 || $strictPoolExceedsFuzzyLimit) {
-                $evidence = $best['evidence'] ?? [];
-                $evidence['mandatoryFailures'][] = 'Multiple candidates satisfy mandatory fields';
-                $matches[] = $this->makeMatch('m-'.$sequence['identifier'], $sequence['identifier'], $best['elb']['identifier'] ?? null, $best['score'] ?? 0, 'Needs Review', 'Multiple candidates satisfy all mandatory conditions; automatic selection is blocked.', $evidence);
-            } elseif ($best !== null && ($best['directReference'] || $best['textScore'] >= $descriptionThreshold)) {
-                $failures = $best['evidence']['mandatoryFailures'];
-                $prefix = $best['directReference'] ? 'Direct Sequence reference detected, but automatic confirmation was blocked' : 'Description is similar, but automatic confirmation was blocked';
-                $explanation = $prefix.' because '.strtolower(implode('; ', $failures)).'.';
-                $matches[] = $this->makeMatch('m-'.$sequence['identifier'], $sequence['identifier'], $best['elb']['identifier'], $best['score'], 'Needs Review', $explanation, $best['evidence']);
-            } else {
-                $explanation = $best === null ? 'No plausible ELB WO candidate was found.' : 'No candidate satisfied the mandatory matching conditions.';
-                $matches[] = $this->makeMatch('m-'.$sequence['identifier'], $sequence['identifier'], $best['elb']['identifier'] ?? null, $best['score'] ?? 0, 'Unmatched', $explanation, $best['evidence'] ?? []);
+            if ($best !== null) {
+                $referencedElbIndexes[$best['elbIndex']] = true;
             }
-        }
-        $referencedElbIdentifiers = [];
-        foreach ($matches as $match) {
-            if ($match['elb'] !== null) {
-                $referencedElbIdentifiers[$match['elb']] = true;
+
+            if (count($passing) === 1 && (! $analysis['candidateLimitMayHideAlternatives'] || $analysis['directReferenceFound'])) {
+                $selected = $passing[0];
+                $matches[] = $this->makeMatch(
+                    'm-'.$sequence['identifier'],
+                    $sequence['identifier'],
+                    $selected['elb'],
+                    $selected['score'],
+                    'Confirmed',
+                    $selected['directReference']
+                        ? 'A unique direct Sequence reference was found with no aircraft or technical-reference conflict.'
+                        : 'Description similarity and independent supporting evidence establish a unique one-to-one candidate.',
+                    $selected['evidence']
+                );
+
+                continue;
             }
+
+            if ($best === null) {
+                $matches[] = $this->makeMatch(
+                    'm-'.$sequence['identifier'],
+                    $sequence['identifier'],
+                    null,
+                    0,
+                    'Unmatched',
+                    'No plausible ELB WO candidate was found.'
+                );
+
+                continue;
+            }
+
+            $failures = $best['failures'];
+            if (count($passing) > 1) {
+                $failures[] = 'Multiple candidates satisfy mandatory fields';
+            }
+            if ($analysis['candidateLimitMayHideAlternatives']) {
+                $failures[] = 'The bounded candidate search found additional competitive candidates';
+            }
+            $failures = array_values(array_unique($failures));
+            $isPlausible = $best['directReference']
+                || $best['evidence']['descriptionSimilarity'] >= $descriptionThreshold;
+            $status = $isPlausible ? 'Needs Review' : 'Unmatched';
+            $prefix = $best['directReference']
+                ? 'Direct Sequence reference detected, but automatic confirmation was blocked'
+                : 'Candidate needs review';
+            $explanation = $prefix.($failures === [] ? ' because competing evidence remains.' : ' because '.mb_strtolower(implode('; ', $failures), 'UTF-8').'.');
+            $evidence = $best['evidence'];
+            $evidence['mandatoryFailures'] = $failures;
+            $matches[] = $this->makeMatch(
+                'm-'.$sequence['identifier'],
+                $sequence['identifier'],
+                $best['elb'],
+                $best['score'],
+                $status,
+                $explanation,
+                $evidence
+            );
         }
+
         foreach ($elbs as $elb) {
-            if (! isset($usedElbs[$elb['_index']]) && ! isset($referencedElbIdentifiers[$elb['identifier']])) {
-                $matches[] = $this->makeMatch('m-elb-'.$elb['identifier'], null, $elb['identifier'], 0, 'Unmatched', 'ELB WO has no confident Sequence candidate.');
+            if (! isset($referencedElbIndexes[$elb['_index']])) {
+                $matches[] = $this->makeMatch(
+                    'm-elb-'.$elb['identifier'],
+                    null,
+                    $elb['identifier'],
+                    0,
+                    'Unmatched',
+                    'ELB WO has no confident Sequence candidate.'
+                );
             }
         }
+
         $blockedReasons = [];
         foreach ($matches as $match) {
             if ($match['status'] === 'Confirmed') {
                 continue;
             }
-            $failures = $match['evidence']['mandatoryFailures'] ?? ($match['sequence'] !== null ? ['No suitable candidate'] : []);
-            foreach (array_unique($failures) as $failure) {
+            foreach (array_unique($match['evidence']['mandatoryFailures'] ?? []) as $failure) {
                 $blockedReasons[$failure] = ($blockedReasons[$failure] ?? 0) + 1;
             }
         }
@@ -200,24 +312,295 @@ class MatchingService
         return ['matches' => $matches, 'performance' => [
             'totalMs' => round(($finished - $started) / 1e6, 1),
             'prepareMs' => round(($preparedAt - $started) / 1e6, 1),
+            'referenceDataLoadMs' => $referenceData->loadMilliseconds(),
             'indexMs' => round(($indexedAt - $preparedAt) / 1e6, 1),
             'matchingMs' => round(($finished - $indexedAt) / 1e6, 1),
             'possiblePairs' => count($sequences) * count($elbs),
             'candidatePairs' => $candidatePairs,
             'shortlistedPairs' => $shortlistedPairs,
             'fuzzyComparisons' => $fuzzyComparisons,
-            'confirmedCount' => count(array_filter($matches, fn (array $match): bool => $match['status'] === 'Confirmed')),
-            'reviewQueueCount' => count(array_filter($matches, fn (array $match): bool => $match['status'] !== 'Confirmed')),
+            'confirmedCount' => count(array_filter($matches, static fn (array $match): bool => $match['status'] === 'Confirmed')),
+            'reviewQueueCount' => count(array_filter($matches, static fn (array $match): bool => $match['status'] !== 'Confirmed')),
             'blockedReasons' => $blockedReasons,
             'peakMemoryBytes' => memory_get_peak_usage(true),
         ]];
     }
 
+    /** @param array<string, mixed> $sequence @param array<string, mixed> $elb @return array<string, mixed> */
+    private function candidateEvidence(array $sequence, array $elb, bool $directReference, int $dateWindow): array
+    {
+        $description = $this->descriptionEvidence($sequence, $elb, $sequence['identifier']);
+        $states = [];
+        foreach (['issueDate', 'closingDate', 'aircraftRegistration', 'issueStation', 'closingStation', 'closingSign'] as $field) {
+            $states[$field] = $this->comparableEvidence($sequence, $elb, $field);
+        }
+        $issueDateDifference = $this->dateDifferenceDays($sequence['issueDate'], $elb['issueDate']);
+        $closingDateDifference = $this->dateDifferenceDays($sequence['closingDate'], $elb['closingDate']);
+        $sharedReferences = array_values(array_intersect($sequence['_technicalReferences']['codes'], $elb['_technicalReferences']['codes']));
+        $conflictingReferences = [];
+        foreach (['partNumber', 'serialNumber'] as $field) {
+            $left = $sequence['_technicalReferences'][$field];
+            $right = $elb['_technicalReferences'][$field];
+            if ($left !== [] && $right !== [] && array_intersect($left, $right) === []) {
+                $conflictingReferences[] = $field === 'partNumber' ? 'P/N' : 'S/N';
+            }
+        }
+        $supportingEvidence = [];
+        foreach (['issueDate', 'closingDate'] as $field) {
+            $difference = $field === 'issueDate' ? $issueDateDifference : $closingDateDifference;
+            if ($difference !== null && $difference <= $dateWindow) {
+                $supportingEvidence[] = $field === 'issueDate' ? 'issueDate' : 'closingDate';
+            }
+        }
+        foreach (['aircraftRegistration', 'issueStation', 'closingStation', 'closingSign'] as $field) {
+            if ($states[$field] === 'matches') {
+                $supportingEvidence[] = $field;
+            }
+        }
+        if ($sharedReferences !== []) {
+            $supportingEvidence[] = 'technicalReferences';
+        }
+        $directReferenceFields = $elb['_referenceFields'][$sequence['identifier']] ?? [];
+
+        return [
+            'directReference' => $directReference,
+            'directReferenceFields' => $directReferenceFields,
+            'directReferences' => $elb['_validReferences'],
+            'headerSimilarity' => $description['headerSimilarity'],
+            'textSimilarity' => $description['textSimilarity'],
+            'crossFieldSimilarity' => $description['crossFieldSimilarity'],
+            'combinedDescriptionSimilarity' => $description['combinedDescriptionSimilarity'],
+            'descriptionSimilarity' => $description['descriptionSimilarity'],
+            'descriptionThreshold' => $this->descriptionSimilarityThreshold(),
+            'issueDate' => $states['issueDate'],
+            'issueDateDifferenceDays' => $issueDateDifference,
+            'closingDate' => $states['closingDate'],
+            'closingDateDifferenceDays' => $closingDateDifference,
+            'date' => $states['issueDate'],
+            'aircraft' => $states['aircraftRegistration'],
+            'aircraftAgreement' => $states['aircraftRegistration'],
+            'issueStation' => $states['issueStation'],
+            'issueStationAgreement' => $states['issueStation'],
+            'closingStation' => $states['closingStation'],
+            'closingStationAgreement' => $states['closingStation'],
+            'sequenceClosingStationReferenceStatus' => $sequence['closingStationReferenceStatus'],
+            'elbClosingStationReferenceStatus' => $elb['closingStationReferenceStatus'],
+            'closingSign' => $states['closingSign'],
+            'closingSignAgreement' => $states['closingSign'],
+            'sequenceClosingSignReferenceStatus' => $sequence['closingSignReferenceStatus'],
+            'elbClosingSignReferenceStatus' => $elb['closingSignReferenceStatus'],
+            'sharedTechnicalReferences' => $sharedReferences,
+            'conflictingTechnicalReferences' => $conflictingReferences,
+            'technicalReferenceAgreement' => $conflictingReferences !== [] ? 'differs' : ($sharedReferences !== [] ? 'matches' : 'unavailable'),
+            'supportingEvidence' => $supportingEvidence,
+            'supportingEvidenceCount' => count($supportingEvidence),
+            'mandatoryFailures' => [],
+        ];
+    }
+
+    /** @param array<string, mixed> $record @return array<string, mixed> */
+    private function normalizeRecordShape(array $record): array
+    {
+        $identifier = trim((string) ($record['woNumber'] ?? $record['identifier'] ?? ''));
+        $aircraft = trim((string) ($record['aircraftRegistration'] ?? $record['aircraft'] ?? $record['ac'] ?? ''));
+        $issueDate = trim((string) ($record['issueDate'] ?? ''));
+        if ($issueDate === '') {
+            $issueDate = trim((string) ($record['date'] ?? ''));
+        }
+        $header = trim((string) ($record['header'] ?? ''));
+        $text = trim((string) ($record['text'] ?? ''));
+        $legacyDescription = trim((string) ($record['description'] ?? ''));
+        if ($header === '' && $text === '') {
+            $text = $legacyDescription;
+        }
+        $description = $this->combinedDescription($header, $text);
+        if ($description === '') {
+            $description = $legacyDescription;
+        }
+        $normalizedIssueDate = $this->normalizeMatchDate($issueDate);
+        $normalizedClosingDate = $this->normalizeMatchDate((string) ($record['closingDate'] ?? ''));
+        $kind = preg_match('/^\d{7}$/', $identifier) === 1
+            ? 'Sequence'
+            : (preg_match('/^\d{9}$/', $identifier) === 1 ? 'ELB WO' : 'Unclassified');
+
+        return array_merge([
+            'identifier' => $identifier,
+            'woNumber' => $identifier,
+            'recordType' => $kind,
+            'type' => $kind,
+            'aircraftRegistration' => $aircraft,
+            'aircraft' => $aircraft,
+            'ac' => $aircraft,
+            'defectId' => '',
+            'state' => '',
+            'header' => $header,
+            'text' => $text,
+            'issueDate' => $issueDate,
+            'issueStation' => '',
+            'closingDate' => trim((string) ($record['closingDate'] ?? '')),
+            'closingSign' => trim((string) ($record['closingSign'] ?? '')),
+            'closingStation' => trim((string) ($record['closingStation'] ?? '')),
+            'esignDoc' => '',
+            'closedUsingDesktop' => '',
+            'closedUsingAme' => '',
+            'date' => $issueDate,
+            'description' => $description,
+            'ata' => '',
+            'page' => $record['sourcePage'] ?? $record['page'] ?? null,
+            'row' => $record['sourceRow'] ?? $record['row'] ?? null,
+            'sourcePage' => $record['sourcePage'] ?? $record['page'] ?? null,
+            'sourceRow' => $record['sourceRow'] ?? $record['row'] ?? null,
+        ], $record, [
+            'identifier' => $identifier,
+            'woNumber' => $identifier,
+            'recordType' => $kind,
+            'type' => $kind,
+            'aircraftRegistration' => $aircraft,
+            'aircraft' => $aircraft,
+            'ac' => $aircraft,
+            'header' => $header,
+            'text' => $text,
+            'issueDate' => $normalizedIssueDate ?? $issueDate,
+            'closingDate' => $normalizedClosingDate ?? trim((string) ($record['closingDate'] ?? '')),
+            'date' => $normalizedIssueDate ?? $issueDate,
+            'description' => $description,
+        ]);
+    }
+
+    /** @param array<int, array<string, mixed>> $records @return array<int, array<string, mixed>> */
+    private function prepareMatchingRecords(array $records): array
+    {
+        $records = array_map($this->normalizeRecordShape(...), array_values($records));
+        foreach ($records as $index => &$record) {
+            $record['_index'] = $index;
+            $record['_kind'] = $record['type'];
+            $record['closingStationReferenceStatus'] = $this->referenceData()->closingStationStatus((string) $record['closingStation']);
+            $record['closingSignReferenceStatus'] = $this->referenceData()->userSignStatus((string) $record['closingSign']);
+            $record['_normalizedHeader'] = $this->normalizeText((string) $record['header']);
+            $record['_normalizedText'] = $this->normalizeText((string) $record['text']);
+            $record['_normalizedDescription'] = mb_substr($this->normalizeText((string) $record['description']), 0, 10000, 'UTF-8');
+            $record['_tokens'] = $this->descriptionTokens($record['_normalizedDescription']);
+            $record['issueDate'] = $this->normalizeMatchDate((string) $record['issueDate']);
+            $record['closingDate'] = $this->normalizeMatchDate((string) $record['closingDate']);
+            $record['_technicalReferences'] = $this->technicalReferences(implode("\n", [
+                (string) $record['header'],
+                (string) $record['text'],
+            ]));
+            $record['_references'] = [];
+            $record['_referenceFields'] = [];
+            $referenceFields = ['header' => (string) $record['header'], 'text' => (string) $record['text']];
+            if ($referenceFields['header'] === '' && $referenceFields['text'] === '') {
+                $referenceFields['text'] = (string) $record['description'];
+            }
+            foreach ($referenceFields as $field => $value) {
+                foreach ($this->currentSequenceReferences($value) as $reference) {
+                    $record['_references'][$reference] = true;
+                    $record['_referenceFields'][$reference][] = $field;
+                }
+            }
+            $record['_references'] = array_keys($record['_references']);
+            foreach ($record['_referenceFields'] as &$fields) {
+                $fields = array_values(array_unique($fields));
+            }
+            unset($fields);
+        }
+        unset($record);
+
+        return $records;
+    }
+
+    private function currentSequenceReferences(string $value): array
+    {
+        preg_match_all('/(?<!\d)(\d{7})(?!\d)/', $value, $matches, PREG_OFFSET_CAPTURE);
+        $references = [];
+        foreach ($matches[1] ?? [] as [$reference, $offset]) {
+            $before = substr($value, max(0, $offset - 40), min(40, $offset));
+            $after = substr($value, $offset + strlen($reference), 40);
+            $historical = preg_match('/\b(?:MEL|RESEQ|RESQ|HISTORICAL|HISTORY|PREVIOUS|PRIOR|SUPERSEDED|OLD)\b[^.!;\n]*$/i', $before) === 1
+                || preg_match('/^[^.!;\n]*\b(?:MEL|RESEQ|RESQ|HISTORICAL|HISTORY|PREVIOUS|PRIOR|SUPERSEDED|OLD)\b/i', $after) === 1;
+            if (! $historical) {
+                $references[] = $reference;
+            }
+        }
+
+        return array_values(array_unique($references));
+    }
+
+    /** @return array{headerSimilarity: float, textSimilarity: float, crossFieldSimilarity: float, combinedDescriptionSimilarity: float, descriptionSimilarity: float} */
+    private function descriptionEvidence(array $left, array $right, string $sequenceIdentifier): array
+    {
+        $leftHeader = $this->removeIdentifier($left['_normalizedHeader'], $sequenceIdentifier);
+        $rightHeader = $this->removeIdentifier($right['_normalizedHeader'], $sequenceIdentifier);
+        $leftText = $this->removeIdentifier($left['_normalizedText'], $sequenceIdentifier);
+        $rightText = $this->removeIdentifier($right['_normalizedText'], $sequenceIdentifier);
+        $leftCombined = $this->removeIdentifier($left['_normalizedDescription'], $sequenceIdentifier);
+        $rightCombined = $this->removeIdentifier($right['_normalizedDescription'], $sequenceIdentifier);
+        $headerSimilarity = $this->textSimilarity($leftHeader, $rightHeader);
+        $textSimilarity = $this->textSimilarity($leftText, $rightText);
+        $crossFieldSimilarity = max(
+            $this->textSimilarity($leftHeader, $rightText),
+            $this->textSimilarity($leftText, $rightHeader)
+        );
+        $combinedSimilarity = $this->textSimilarity($leftCombined, $rightCombined);
+        $fieldScores = array_values(array_filter(
+            [$headerSimilarity, $textSimilarity],
+            static fn (float $score): bool => $score > 0
+        ));
+        $independentScore = $fieldScores === [] ? 0.0 : array_sum($fieldScores) / count($fieldScores);
+        $descriptionSimilarity = round(max($combinedSimilarity, $independentScore, $crossFieldSimilarity * 0.85), 1);
+
+        return [
+            'headerSimilarity' => $headerSimilarity,
+            'textSimilarity' => $textSimilarity,
+            'crossFieldSimilarity' => round($crossFieldSimilarity, 1),
+            'combinedDescriptionSimilarity' => $combinedSimilarity,
+            'descriptionSimilarity' => $descriptionSimilarity,
+        ];
+    }
+
+    private function textSimilarity(string $left, string $right): float
+    {
+        if ($left === '' || $right === '') {
+            return 0.0;
+        }
+        if ($left === $right) {
+            return 100.0;
+        }
+        $leftTokens = $this->descriptionTokens($left);
+        $rightTokens = $this->descriptionTokens($right);
+        $tokenScore = $this->tokenDice($leftTokens, $rightTokens);
+        $common = count(array_intersect_key($leftTokens, $rightTokens));
+        $minimumTokenCount = min(count($leftTokens), count($rightTokens));
+        $containmentScore = $minimumTokenCount === 0 ? 0.0 : 100.0 * $common / $minimumTokenCount;
+        $leftBounded = substr($left, 0, 800);
+        $rightBounded = substr($right, 0, 800);
+        $maxLength = max(strlen($leftBounded), strlen($rightBounded));
+        $editScore = $maxLength === 0
+            ? 0.0
+            : max(0.0, 100.0 * (1 - levenshtein($leftBounded, $rightBounded) / $maxLength));
+
+        return round(min(100.0, max(($tokenScore * 0.55) + ($editScore * 0.25), ($containmentScore * 0.75) + ($editScore * 0.25))), 1);
+    }
+
+    private function candidateScore(array $evidence, bool $directReference): float
+    {
+        if ($directReference) {
+            return 99.0;
+        }
+        $score = $evidence['descriptionSimilarity'] * 0.72;
+        $score += min(5, $evidence['supportingEvidenceCount']) * 4.0;
+        if ($evidence['technicalReferenceAgreement'] === 'matches') {
+            $score += 5.0;
+        }
+
+        return round(min(99.0, $score), 1);
+    }
+
     private function normalizeText(string $value): string
     {
-        $value = strip_tags($value);
+        $value = html_entity_decode(strip_tags($value), ENT_QUOTES | ENT_HTML5, 'UTF-8');
         $value = mb_strtolower($value, 'UTF-8');
-        $value = preg_replace('/[^\p{L}\p{N}\s-]+/u', ' ', $value) ?? $value;
+        $value = preg_replace('/[^\p{L}\p{N}\s+#_.\/-]+/u', ' ', $value) ?? $value;
 
         return trim(preg_replace('/\s+/u', ' ', $value) ?? $value);
     }
@@ -243,61 +626,62 @@ class MatchingService
         if ($total === 0) {
             return 0.0;
         }
-        $common = 0;
-        foreach (count($left) <= count($right) ? $left : $right as $token => $_) {
-            if (isset((count($left) <= count($right) ? $right : $left)[$token])) {
-                $common++;
-            }
-        }
+        $common = count(array_intersect_key($left, $right));
 
         return 200.0 * $common / $total;
     }
 
     private function descriptionSimilarityThreshold(): float
     {
-        $configured = getenv('WOM_DESCRIPTION_SIMILARITY_THRESHOLD');
-        if ($configured !== false && is_numeric($configured)) {
-            return max(60.0, min(100.0, (float) $configured));
-        }
-
-        return 78.0;
+        return max(60.0, min(100.0, (float) $this->configuredValue(
+            'womatcher.description_similarity_threshold',
+            'WOM_DESCRIPTION_SIMILARITY_THRESHOLD',
+            78
+        )));
     }
 
-    private function comparisonDescription(array $record, string $sequenceIdentifier): array
+    private function dateSearchWindowDays(): int
     {
-        $text = preg_replace('/(?<!\d)'.preg_quote($sequenceIdentifier, '/').'(?!\d)/', ' ', $record['_normalizedDescription']) ?? $record['_normalizedDescription'];
-        $text = trim(preg_replace('/\s+/u', ' ', $text) ?? $text);
-
-        return [$text, $this->descriptionTokens($text)];
+        return max(0, min(365, (int) $this->configuredValue(
+            'womatcher.date_search_window_days',
+            'WOM_DATE_SEARCH_WINDOW_DAYS',
+            2
+        )));
     }
 
-    private function optimizedDescriptionSimilarity(array $left, array $right, ?string $sequenceIdentifier = null): float
+    private function configuredValue(string $key, string $environmentKey, int|float $default): int|float
     {
-        $sequenceIdentifier ??= $left['identifier'];
-        [$leftText, $leftTokens] = $this->comparisonDescription($left, $sequenceIdentifier);
-        [$rightText, $rightTokens] = $this->comparisonDescription($right, $sequenceIdentifier);
-        if ($leftText === '' || $rightText === '') {
-            return 0.0;
+        if (function_exists('app') && app()->bound('config')) {
+            return is_float($default)
+                ? (float) config($key, $default)
+                : (int) config($key, $default);
         }
-        if ($leftText === $rightText) {
-            return 100.0;
-        }
-        $tokenScore = $this->tokenDice($leftTokens, $rightTokens);
-        $maxLength = max(strlen($leftText), strlen($rightText));
-        if ($maxLength === 0) {
-            return $tokenScore;
-        }
-        $leftBounded = substr($leftText, 0, 800);
-        $rightBounded = substr($rightText, 0, 800);
-        $editMax = max(strlen($leftBounded), strlen($rightBounded));
-        $editScore = $editMax === 0 ? 0.0 : max(0.0, 100.0 * (1 - levenshtein($leftBounded, $rightBounded) / $editMax));
 
-        return round($tokenScore * 0.58 + $editScore * 0.42, 1);
+        $environmentValue = getenv($environmentKey);
+
+        return $environmentValue !== false && is_numeric($environmentValue)
+            ? $environmentValue + 0
+            : $default;
     }
 
-    private function makeMatch(string $id, ?string $sequence, ?string $elb, float $score, string $status, string $explanation, array $evidence = []): array
+    private function removeIdentifier(string $value, string $identifier): string
     {
-        return compact('id', 'sequence', 'elb', 'score', 'status', 'explanation', 'evidence');
+        $value = preg_replace('/(?<!\d)'.preg_quote($identifier, '/').'(?!\d)/', ' ', $value) ?? $value;
+
+        return trim(preg_replace('/\s+/u', ' ', $value) ?? $value);
+    }
+
+    private function combinedDescription(string $header, string $text): string
+    {
+        if ($header === '') {
+            return $text;
+        }
+        if ($text === '') {
+            return $header;
+        }
+        $normalize = static fn (string $value): string => trim(preg_replace('/[^\p{L}\p{N}]+/u', ' ', mb_strtolower($value, 'UTF-8')) ?? $value);
+
+        return $normalize($header) === $normalize($text) ? $header : $header."\n".$text;
     }
 
     private function comparableEvidence(array $left, array $right, string $field): string
@@ -307,44 +691,93 @@ class MatchingService
         if ($leftValue === '' || $rightValue === '') {
             return 'unavailable';
         }
-
-        return strcasecmp($leftValue, $rightValue) === 0 ? 'matches' : 'differs';
-    }
-
-    private function normalizeRecordShape(array $record): array
-    {
-        $woNumber = (string) ($record['woNumber'] ?? $record['identifier'] ?? '');
-        $aircraft = (string) ($record['aircraft'] ?? $record['ac'] ?? '');
-
-        return array_merge([
-            'woNumber' => $woNumber, 'identifier' => $woNumber, 'date' => '', 'description' => '',
-            'closingSign' => '', 'closingStation' => '', 'aircraft' => $aircraft, 'ac' => $aircraft, 'ata' => '',
-        ], $record, ['woNumber' => $woNumber, 'identifier' => $woNumber, 'aircraft' => $aircraft, 'ac' => $aircraft]);
-    }
-
-    private function prepareMatchingRecords(array $records): array
-    {
-        $records = array_map($this->normalizeRecordShape(...), $records);
-        foreach ($records as $index => &$record) {
-            $record['_index'] = $index;
-            $record['_normalizedDescription'] = mb_substr($this->normalizeText($record['description']), 0, 1200, 'UTF-8');
-            $record['_tokens'] = $this->descriptionTokens($record['_normalizedDescription']);
-            $record['_dateTimestamp'] = $record['date'] === '' ? null : strtotime($record['date'].' UTC');
-            preg_match_all('/(?<!\d)(\d{7})(?!\d)/', $record['description'], $references);
-            $record['_references'] = array_values(array_unique($references[1] ?? []));
-        }
-        unset($record);
-
-        return $records;
-    }
-
-    private function addCandidateIndexes(array &$scores, array $indexes, float $weight, array $usedElbs): void
-    {
-        foreach ($indexes as $index) {
-            if (isset($usedElbs[$index])) {
-                continue;
+        $references = $this->referenceData();
+        if ($field === 'closingStation') {
+            $leftNormalized = $references->normalizeClosingStation($leftValue);
+            $rightNormalized = $references->normalizeClosingStation($rightValue);
+            if ($leftNormalized === '' || $rightNormalized === '') {
+                return 'unavailable';
             }
-            $scores[$index] = ($scores[$index] ?? 0.0) + $weight;
+
+            return $leftNormalized === $rightNormalized ? 'matches' : 'differs';
         }
+        if ($field === 'closingSign') {
+            $leftNormalized = $references->normalizeUserSign($leftValue);
+            $rightNormalized = $references->normalizeUserSign($rightValue);
+            if ($leftNormalized === '' || $rightNormalized === '') {
+                return 'unavailable';
+            }
+
+            return $leftNormalized === $rightNormalized ? 'matches' : 'differs';
+        }
+        if ($field === 'issueStation') {
+            $leftNormalized = $references->normalizeClosingStation($leftValue);
+            $rightNormalized = $references->normalizeClosingStation($rightValue);
+            if ($leftNormalized === '' || $rightNormalized === '') {
+                return 'unavailable';
+            }
+
+            return $leftNormalized === $rightNormalized ? 'matches' : 'differs';
+        }
+        $normalize = static fn (string $value): string => mb_strtoupper(preg_replace('/\s+/u', '', trim($value)) ?? trim($value), 'UTF-8');
+
+        return $normalize($leftValue) === $normalize($rightValue) ? 'matches' : 'differs';
+    }
+
+    private function referenceData(): WorkOrderReferenceService
+    {
+        return $this->referenceData ??= new WorkOrderReferenceService;
+    }
+
+    private function normalizeMatchDate(string $value): ?string
+    {
+        $value = trim($value);
+        if ($value === '') {
+            return null;
+        }
+        try {
+            return (new DateTimeImmutable($value))->format('Y-m-d');
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
+    private function dateDifferenceDays(?string $left, ?string $right): ?int
+    {
+        if ($left === null || $right === null) {
+            return null;
+        }
+        $leftDate = DateTimeImmutable::createFromFormat('!Y-m-d', $left);
+        $rightDate = DateTimeImmutable::createFromFormat('!Y-m-d', $right);
+        if ($leftDate === false || $rightDate === false) {
+            return null;
+        }
+
+        return (int) $leftDate->diff($rightDate)->format('%a');
+    }
+
+    /** @return array{partNumber: array<int, string>, serialNumber: array<int, string>, codes: array<int, string>} */
+    private function technicalReferences(string $text): array
+    {
+        $references = ['partNumber' => [], 'serialNumber' => [], 'codes' => []];
+        foreach (['partNumber' => 'P\\s*\\/?\\s*N', 'serialNumber' => 'S\\s*\\/?\\s*N'] as $field => $label) {
+            preg_match_all('/\b'.$label.'\b\s*[:#-]?\s*([A-Z0-9][A-Z0-9._\/-]{2,})/i', $text, $matches);
+            $references[$field] = array_values(array_unique(array_map(
+                static fn (string $value): string => mb_strtoupper($value, 'UTF-8'),
+                $matches[1] ?? []
+            )));
+        }
+        preg_match_all('/\b(?=[A-Z0-9._\/-]*\d)[A-Z0-9]+(?:[-\/.][A-Z0-9]+)+\b/i', $text, $codes);
+        $references['codes'] = array_values(array_unique(array_map(
+            static fn (string $value): string => mb_strtoupper($value, 'UTF-8'),
+            $codes[0] ?? []
+        )));
+
+        return $references;
+    }
+
+    private function makeMatch(string $id, ?string $sequence, ?string $elb, float $score, string $status, string $explanation, array $evidence = []): array
+    {
+        return compact('id', 'sequence', 'elb', 'score', 'status', 'explanation', 'evidence');
     }
 }

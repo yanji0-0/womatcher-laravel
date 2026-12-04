@@ -27,10 +27,10 @@ class MatchingAccuracyRegressionTest extends TestCase
     {
         return [
             'exact Sequence reference and same date' => [[], [], 'Confirmed'],
-            'one-day date difference' => [[], ['date' => '2026-08-13'], 'Needs Review'],
-            'three-week date difference' => [[], ['date' => '2026-09-02'], 'Needs Review'],
-            'different closing sign' => [[], ['closingSign' => 'TECH-99'], 'Needs Review'],
-            'different closing station' => [[], ['closingStation' => 'CEB'], 'Needs Review'],
+            'one-day date difference does not block a direct reference' => [[], ['date' => '2026-08-13'], 'Confirmed'],
+            'date outside search window does not block a direct reference' => [[], ['date' => '2027-09-16'], 'Confirmed'],
+            'different closing sign does not block a direct reference' => [[], ['closingSign' => 'TECH-99'], 'Confirmed'],
+            'different closing station does not block a direct reference' => [[], ['closingStation' => 'CEB'], 'Confirmed'],
             'typographical description error' => [[], ['description' => '7000101 REPLCAE HYDRAULIC PUMP P/N 65-1234'], 'Confirmed'],
             'shared technical reference' => [
                 ['description' => 'INSPECT ACTUATOR P/N 65-1234 S/N ZX-88'],
@@ -71,6 +71,129 @@ class MatchingAccuracyRegressionTest extends TestCase
 
         $this->assertSame('Needs Review', $match['status']);
         $this->assertContains('Multiple candidates satisfy mandatory fields', $match['evidence']['mandatoryFailures']);
+    }
+
+    public function test_direct_reference_in_header_overrides_date_and_sign_differences(): void
+    {
+        $result = (new MatchingService)->matchRecordsDetailed([
+            [
+                'woNumber' => '4726170',
+                'recordType' => 'Sequence',
+                'aircraftRegistration' => 'RP-C123',
+                'header' => 'WINDOW SHADE LOCATED AT 2D',
+                'text' => 'IS MISSING',
+                'issueDate' => '2026-11-01',
+                'issueStation' => 'MNL',
+                'closingDate' => '2026-11-02',
+                'closingStation' => 'ILO',
+                'closingSign' => 'PILOT',
+            ],
+            [
+                'woNumber' => '103030092',
+                'recordType' => 'ELB WO',
+                'aircraftRegistration' => 'RP-C123',
+                'header' => '4726170 WINDOW SHADE LOCARED AT 2D IS MISSING',
+                'text' => 'Sequence reference 4726170.',
+                'issueDate' => '2026-11-21',
+                'issueStation' => 'CEB',
+                'closingDate' => '2026-11-22',
+                'closingStation' => 'MNL',
+                'closingSign' => 'A+TRN',
+            ],
+        ]);
+        $match = $result['matches'][0];
+
+        $this->assertSame('Confirmed', $match['status']);
+        $this->assertTrue($match['evidence']['directReference']);
+        $this->assertContains('header', $match['evidence']['directReferenceFields']);
+        $this->assertSame(20, $match['evidence']['issueDateDifferenceDays']);
+        $this->assertSame(20, $match['evidence']['closingDateDifferenceDays']);
+        $this->assertSame('differs', $match['evidence']['issueStation']);
+        $this->assertSame('differs', $match['evidence']['closingStation']);
+        $this->assertSame('differs', $match['evidence']['closingSign']);
+    }
+
+    public function test_direct_reference_in_text_is_discovered_without_dates(): void
+    {
+        $match = (new MatchingService)->matchRecords([
+            [
+                'identifier' => '4726170',
+                'type' => 'Sequence',
+                'aircraft' => 'RP-C123',
+                'header' => 'WINDOW SHADE LOCATED AT 2D',
+                'text' => 'IS MISSING',
+            ],
+            [
+                'identifier' => '103030092',
+                'type' => 'ELB WO',
+                'aircraft' => 'RP-C123',
+                'header' => 'REPLACE WINDOW SHADE',
+                'text' => '4726170 WINDOW SHADE LOCATED AT 2D IS MISSING',
+            ],
+        ])[0];
+
+        $this->assertSame('Confirmed', $match['status']);
+        $this->assertTrue($match['evidence']['directReference']);
+        $this->assertContains('text', $match['evidence']['directReferenceFields']);
+        $this->assertNull($match['evidence']['issueDateDifferenceDays']);
+        $this->assertNull($match['evidence']['closingDateDifferenceDays']);
+    }
+
+    public function test_aircraft_conflict_blocks_direct_reference_auto_confirmation(): void
+    {
+        $match = (new MatchingService)->matchRecords([
+            $this->sequence(),
+            array_merge($this->elb(), ['aircraftRegistration' => 'RP-C999']),
+        ])[0];
+
+        $this->assertSame('Needs Review', $match['status']);
+        $this->assertContains('Aircraft registration conflict', $match['evidence']['mandatoryFailures']);
+    }
+
+    public function test_conflicting_technical_references_block_direct_reference_auto_confirmation(): void
+    {
+        $match = (new MatchingService)->matchRecords([
+            array_merge($this->sequence(), ['description' => 'REPLACE PUMP P/N 65-1234']),
+            array_merge($this->elb(), ['description' => '7000101 REPLACE PUMP P/N 99-9999']),
+        ])[0];
+
+        $this->assertSame('Needs Review', $match['status']);
+        $this->assertContains('Conflicting technical references', $match['evidence']['mandatoryFailures']);
+    }
+
+    public function test_historical_sequence_numbers_are_not_treated_as_direct_references(): void
+    {
+        $elb = array_merge($this->elb(), [
+            'description' => 'MEL 7000101: INSTALL CABIN LIGHT ASSEMBLY',
+            'header' => 'MEL 7000101',
+            'text' => 'INSTALL CABIN LIGHT ASSEMBLY',
+        ]);
+        $match = (new MatchingService)->matchRecords([$this->sequence(), $elb])[0];
+
+        $this->assertFalse($match['evidence']['directReference']);
+        $this->assertNotSame('Confirmed', $match['status']);
+    }
+
+    public function test_identical_descriptions_without_independent_evidence_need_review(): void
+    {
+        $sequence = array_merge($this->sequence(), [
+            'description' => 'INSPECT CABIN DOOR',
+            'closingSign' => '',
+            'closingStation' => '',
+            'aircraft' => '',
+            'date' => '',
+        ]);
+        $elb = array_merge($this->elb(), [
+            'description' => 'INSPECT CABIN DOOR',
+            'closingSign' => '',
+            'closingStation' => '',
+            'aircraft' => '',
+            'date' => '',
+        ]);
+        $match = (new MatchingService)->matchRecords([$sequence, $elb])[0];
+
+        $this->assertSame('Needs Review', $match['status']);
+        $this->assertContains('Description similarity alone is insufficient', $match['evidence']['mandatoryFailures']);
     }
 
     private function sequence(): array

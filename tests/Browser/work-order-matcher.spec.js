@@ -49,8 +49,14 @@ test('keeps account controls readable and in-bounds on mobile', async ({ browser
 
 test('loads and processes real PDF and XLSX files through Laravel', async ({ browser, page }) => {
     const consoleErrors = [];
+    let matchingRequestPayload;
     page.on('console', (message) => {
         if (message.type() === 'error') consoleErrors.push(message.text());
+    });
+    page.on('request', (request) => {
+        if (request.url().endsWith('/api/match') && request.method() === 'POST') {
+            matchingRequestPayload = JSON.parse(request.postData());
+        }
     });
 
     await signIn(page);
@@ -72,6 +78,8 @@ test('loads and processes real PDF and XLSX files through Laravel', async ({ bro
     await page.locator('[data-view="workspace"]').click();
     await page.locator('#rerunBtn').click();
     await expect(page.locator('#matchesView')).toHaveClass(/is-active/);
+    expect(matchingRequestPayload.records[0]).toHaveProperty('issueDate');
+    expect(matchingRequestPayload.records[0]).not.toHaveProperty('sourceText');
     await expect(page.locator('#matchedCount')).toHaveText('3');
     await expect(page.locator('#reviewCount')).toHaveText('0');
 
@@ -133,6 +141,10 @@ test('supports manual confirmation and rejection while blocking duplicate ELB as
     await page.locator('[data-result-tab="review"]').click();
     const duplicateRow = page.locator('#reviewBody tr').filter({ hasText: '7654322' });
     await duplicateRow.locator('[data-review]').click();
+    await expect(page.locator('#drawerBody')).toContainText('ISSUE_DATE');
+    await expect(page.locator('#drawerBody')).toContainText('CLOSING_DATE');
+    await expect(page.locator('#drawerBody')).toContainText('HEADER');
+    await expect(page.locator('#drawerBody')).toContainText('TEXT');
     await page.locator('[data-confirm-review="m-7654322"]').click();
     await expect(page.locator('#toastRegion')).toContainText('Duplicate assignment');
     await page.locator('[data-reject-review="m-7654322"]').click();
@@ -143,6 +155,54 @@ test('supports manual confirmation and rejection while blocking duplicate ELB as
     await page.locator('[data-confirm-review="m-7654323"]').click();
     await expect(page.locator('#matchedCount')).toHaveText('2');
     await expect(page.locator('#reviewCount')).toHaveText('1');
+});
+
+test('shows reference validation separately from matching evidence', async ({ page }) => {
+    await signIn(page);
+    await page.route('**/api/extract', async (route) => {
+        await route.fulfill({
+            contentType: 'application/json',
+            body: JSON.stringify({
+                ok: true,
+                records: [
+                    { identifier: '7654321', woNumber: '7654321', type: 'Sequence', recordType: 'Sequence', description: 'CHECK ACCESS PANEL', closingSign: 'SYN+00007', closingStation: 'ZZZ', closingSignReferenceStatus: 'UNKNOWN', closingStationReferenceStatus: 'RECOGNIZED', aircraft: 'RP-C123', ac: 'RP-C123', valid: true },
+                    { identifier: '100000001', woNumber: '100000001', type: 'ELB WO', recordType: 'ELB WO', description: 'INSPECT OXYGEN MASK', closingSign: 'OTHER+00001', closingStation: 'TST', closingSignReferenceStatus: 'UNAVAILABLE', closingStationReferenceStatus: 'AMBIGUOUS', aircraft: 'RP-C123', ac: 'RP-C123', valid: true },
+                ],
+                diagnostics: { fileType: 'xlsx', parsedRows: 2, characters: 100, detectedIdentifiers: 2, rejectedRows: 0, warnings: [] },
+                preview: null,
+            }),
+        });
+    });
+    await page.route('**/api/match', async (route) => {
+        await route.fulfill({
+            contentType: 'application/json',
+            body: JSON.stringify({
+                ok: true,
+                matches: [
+                    {
+                        id: 'm-7654321',
+                        sequence: '7654321',
+                        elb: '100000001',
+                        score: 60,
+                        status: 'Needs Review',
+                        explanation: 'Manual review required.',
+                        evidence: { closingStation: 'matches', closingSign: 'differs' },
+                    },
+                ],
+                performance: { totalMs: 4 },
+            }),
+        });
+    });
+
+    await upload(page, fixtures.xlsx);
+    await page.locator('#rerunBtn').click();
+    await page.locator('[data-result-tab="review"]').click();
+    await page.locator('#reviewBody [data-review]').click();
+
+    await expect(page.locator('#drawerBody')).toContainText('Reference: Recognized');
+    await expect(page.locator('#drawerBody')).toContainText('Reference: Unknown');
+    await expect(page.locator('#drawerBody')).toContainText('Reference: Ambiguous');
+    await expect(page.locator('#drawerBody')).toContainText('Reference: Unavailable');
 });
 
 test('keeps records when matching fails and exposes loading and validation errors', async ({ page }) => {

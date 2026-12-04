@@ -4,6 +4,7 @@ namespace Tests\Feature\Http\Controllers\Api;
 
 use App\Models\User;
 use App\Services\MatchingService;
+use App\Services\WorkOrderReferenceService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use RuntimeException;
 use Tests\TestCase;
@@ -15,6 +16,10 @@ class MatchingControllerTest extends TestCase
     public function test_valid_records_return_200_with_matches_and_performance(): void
     {
         $this->actingAs(User::factory()->create());
+        $this->app->instance(
+            WorkOrderReferenceService::class,
+            new WorkOrderReferenceService(base_path('tests/Fixtures/reference-data.json'))
+        );
         $records = $this->matchingRecords();
 
         $response = $this->postJson('/api/match', ['records' => $records]);
@@ -24,12 +29,13 @@ class MatchingControllerTest extends TestCase
             ->assertExactJsonStructure([
                 'ok',
                 'matches' => ['*' => ['id', 'sequence', 'elb', 'score', 'status', 'explanation', 'evidence']],
-                'performance' => ['totalMs', 'prepareMs', 'indexMs', 'matchingMs', 'possiblePairs', 'candidatePairs', 'shortlistedPairs', 'fuzzyComparisons', 'confirmedCount', 'reviewQueueCount', 'blockedReasons', 'peakMemoryBytes'],
+                'performance' => ['totalMs', 'prepareMs', 'referenceDataLoadMs', 'indexMs', 'matchingMs', 'possiblePairs', 'candidatePairs', 'shortlistedPairs', 'fuzzyComparisons', 'confirmedCount', 'reviewQueueCount', 'blockedReasons', 'peakMemoryBytes'],
             ])
             ->assertJsonPath('ok', true)
             ->assertJsonPath('matches.0.sequence', '4726170')
             ->assertJsonPath('matches.0.elb', '103030092')
             ->assertJsonPath('matches.0.status', 'Confirmed')
+            ->assertJsonPath('matches.0.evidence.sequenceClosingStationReferenceStatus', 'UNKNOWN')
             ->assertJsonPath('performance.possiblePairs', 1)
             ->assertJsonPath('performance.confirmedCount', 1);
     }
@@ -72,6 +78,44 @@ class MatchingControllerTest extends TestCase
             ->assertJsonPath('performance.possiblePairs', 0)
             ->assertJsonPath('performance.confirmedCount', 0)
             ->assertJsonPath('performance.reviewQueueCount', 0);
+    }
+
+    public function test_standardized_work_order_fields_are_accepted_by_the_matching_endpoint(): void
+    {
+        $this->actingAs(User::factory()->create());
+
+        $response = $this->postJson('/api/match', ['records' => [
+            [
+                'woNumber' => '4726170',
+                'recordType' => 'Sequence',
+                'aircraftRegistration' => 'RP-C123',
+                'header' => 'WINDOW SHADE LOCATED AT 2D',
+                'text' => 'IS MISSING',
+                'issueDate' => '2026-11-01',
+                'issueStation' => 'MNL',
+                'closingDate' => '2026-11-02',
+                'closingStation' => 'ILO',
+                'closingSign' => 'PILOT',
+            ],
+            [
+                'woNumber' => '103030092',
+                'recordType' => 'ELB WO',
+                'aircraftRegistration' => 'RP-C123',
+                'header' => '4726170 WINDOW SHADE LOCATED AT 2D',
+                'text' => 'IS MISSING',
+                'issueDate' => '2026-11-01',
+                'issueStation' => 'MNL',
+                'closingDate' => '2026-11-02',
+                'closingStation' => 'ILO',
+                'closingSign' => 'PILOT',
+            ],
+        ]]);
+
+        $response
+            ->assertOk()
+            ->assertJsonPath('matches.0.status', 'Confirmed')
+            ->assertJsonPath('matches.0.evidence.directReference', true)
+            ->assertJsonPath('matches.0.evidence.directReferenceFields.0', 'header');
     }
 
     public function test_unexpected_matching_failure_returns_500_with_original_error(): void
