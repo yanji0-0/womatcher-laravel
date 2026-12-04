@@ -4,7 +4,7 @@ use App\Http\Controllers\Api\ExtractionController;
 use App\Http\Controllers\Api\MatchingController;
 use Illuminate\Support\Facades\Route;
 
-Route::middleware('throttle:work-order-processing')->group(function (): void {
+Route::middleware(['web', 'auth', 'active', 'throttle:work-order-processing'])->group(function (): void {
     Route::post('/extract', ExtractionController::class)->name('extractions.store');
     Route::post('/match', MatchingController::class)->name('matches.store');
 });

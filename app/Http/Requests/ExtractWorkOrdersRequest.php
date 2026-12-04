@@ -22,7 +22,14 @@ class ExtractWorkOrdersRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'file' => ['bail', 'required', 'file', 'extensions:pdf,xlsx', 'max:'.config('womatcher.max_upload_kilobytes')],
+            'file' => [
+                'bail',
+                'required',
+                'file',
+                'extensions:pdf,xlsx',
+                'mimes:pdf,xlsx',
+                'max:'.config('womatcher.max_upload_kilobytes'),
+            ],
         ];
     }
 
@@ -103,6 +110,21 @@ class ExtractWorkOrdersRequest extends FormRequest
             );
         }
 
+        if (in_array('mimes', $failedRules, true)) {
+            $extension = strtolower($file?->getClientOriginalExtension() ?? '');
+            $fileType = $extension === 'pdf' ? 'pdf' : 'xlsx';
+
+            $this->respondWithUploadError(
+                422,
+                $fileType === 'pdf'
+                    ? 'The uploaded file is not a valid PDF.'
+                    : 'The uploaded file is not a valid XLSX workbook.',
+                $failedRules,
+                null,
+                $fileType,
+            );
+        }
+
         if (in_array('uploaded', $failedRules, true) || in_array('file', $failedRules, true)) {
             $this->respondWithUploadError(
                 422,
@@ -129,14 +151,32 @@ class ExtractWorkOrdersRequest extends FormRequest
         string $error,
         array $failedRules,
         ?array $phpUploadError = null,
+        ?string $fileType = null,
     ): never {
+        $diagnostics = [
+            'failedRules' => $failedRules,
+            'phpUploadError' => $phpUploadError,
+        ];
+
+        if ($fileType !== null) {
+            $diagnostics = array_merge([
+                'fileType' => $fileType,
+                'characters' => 0,
+                'detectedIdentifiers' => 0,
+                'parsedRows' => 0,
+                'successfulRows' => 0,
+                'partialRows' => 0,
+                'rejectedRows' => 1,
+                'sampleRejected' => ['MIME type validation failed.'],
+                'warnings' => [],
+                'development' => [],
+            ], $diagnostics);
+        }
+
         throw new HttpResponseException(response()->json([
             'ok' => false,
             'error' => $error,
-            'diagnostics' => [
-                'failedRules' => $failedRules,
-                'phpUploadError' => $phpUploadError,
-            ],
+            'diagnostics' => $diagnostics,
         ], $status));
     }
 }

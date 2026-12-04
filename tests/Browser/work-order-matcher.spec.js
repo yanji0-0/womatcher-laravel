@@ -14,13 +14,46 @@ async function upload(page, path) {
     await expect(page.locator('#sourceFiles')).toContainText('Extraction complete');
 }
 
+async function signIn(page) {
+    await page.goto('/login');
+    await page.getByLabel('Email address').fill('browser-admin@example.test');
+    await page.getByLabel('Password', { exact: true }).fill('Browser-Test-Only-Password-123!');
+    await page.getByRole('button', { name: 'Sign in' }).click();
+    await expect(page).toHaveURL('/');
+}
+
+test('keeps account controls readable and in-bounds on mobile', async ({ browser }) => {
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    const page = await context.newPage();
+
+    await signIn(page);
+
+    await expect(page.locator('.account-identity')).toBeVisible();
+    await expect(page.locator('.account-avatar')).toHaveText('B');
+    await expect(page.locator('.account-identity .account-role')).toHaveText('Admin');
+    await expect(page.locator('.account-dropdown')).toBeHidden();
+    await expect(page.getByRole('button', { name: 'Log out' })).toBeHidden();
+    await page.locator('.account-identity').click();
+    await expect(page.locator('.account-dropdown')).toContainText('browser-admin@example.test');
+    await expect(page.getByRole('link', { name: 'Admin dashboard' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Log out' })).toBeVisible();
+    expect(await page.locator('.topbar').evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.account-dropdown')).toBeHidden();
+    await page.locator('.account-identity').click();
+    await page.getByRole('button', { name: 'Log out' }).click();
+    await expect(page).toHaveURL(/\/login$/);
+
+    await context.close();
+});
+
 test('loads and processes real PDF and XLSX files through Laravel', async ({ browser, page }) => {
     const consoleErrors = [];
     page.on('console', (message) => {
         if (message.type() === 'error') consoleErrors.push(message.text());
     });
 
-    await page.goto('/');
+    await signIn(page);
     await expect(page).toHaveTitle(/Work Order Matcher/);
     await expect(page.locator('#workspaceView')).toBeVisible();
 
@@ -63,7 +96,7 @@ test('loads and processes real PDF and XLSX files through Laravel', async ({ bro
 
     const isolatedContext = await browser.newContext();
     const isolatedPage = await isolatedContext.newPage();
-    await isolatedPage.goto('/');
+    await signIn(isolatedPage);
     await expect(isolatedPage.locator('#recordMetric')).toHaveText('0');
     await isolatedContext.close();
 
@@ -72,15 +105,14 @@ test('loads and processes real PDF and XLSX files through Laravel', async ({ bro
     await page.locator('#modalConfirmBtn').click();
     await expect(page.locator('#recordMetric')).toHaveText('0');
 
-    const sessionBefore = await page.locator('#sessionName').textContent();
     await page.locator('#newSessionBtn').click();
     await page.locator('#modalConfirmBtn').click();
-    await expect(page.locator('#sessionName')).not.toHaveText(sessionBefore);
+    await expect(page.locator('#toastRegion')).toContainText('New session started');
     expect(consoleErrors).toEqual([]);
 });
 
 test('supports manual confirmation and rejection while blocking duplicate ELB assignments', async ({ page }) => {
-    await page.goto('/');
+    await signIn(page);
     await upload(page, fixtures.xlsx);
     await page.route('**/api/match', async (route) => {
         await route.fulfill({
@@ -115,7 +147,7 @@ test('supports manual confirmation and rejection while blocking duplicate ELB as
 
 test('keeps records when matching fails and exposes loading and validation errors', async ({ page }) => {
     let matchRequests = 0;
-    await page.goto('/');
+    await signIn(page);
     await upload(page, fixtures.xlsx);
     await page.route('**/api/match', async (route) => {
         matchRequests++;
@@ -155,7 +187,7 @@ test('escapes extracted spreadsheet content before rendering it', async ({ page 
         });
     });
 
-    await page.goto('/');
+    await signIn(page);
     await page.locator('#sourceInput').setInputFiles({ name: 'safe.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4') });
     await expect(page.locator('#sourceFiles')).toContainText('Extraction complete');
     await page.locator('[data-view="records"]').click();

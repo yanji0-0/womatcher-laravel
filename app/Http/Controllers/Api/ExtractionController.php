@@ -18,6 +18,17 @@ class ExtractionController extends Controller
         $path = $file->getRealPath();
         $extension = strtolower($file->getClientOriginalExtension());
 
+        try {
+            return $this->processFile($path, $extension, $extractionService);
+        } finally {
+            if (is_string($path) && is_file($path) && ! unlink($path)) {
+                report(new RuntimeException('An uploaded temporary file could not be removed after processing.'));
+            }
+        }
+    }
+
+    private function processFile(string|false $path, string $extension, ExtractionService $extractionService): JsonResponse
+    {
         if (! is_string($path) || ! is_readable($path)) {
             report(new RuntimeException('The uploaded file is not readable from temporary storage.'));
 
@@ -40,6 +51,21 @@ class ExtractionController extends Controller
             ], 422);
         }
 
+        if (
+            $extension === 'xlsx'
+            && ! in_array(mime_content_type($path), [
+                'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                'application/zip',
+                'application/x-zip-compressed',
+            ], true)
+        ) {
+            return response()->json([
+                'ok' => false,
+                'error' => 'The uploaded file is not a valid XLSX workbook.',
+                'diagnostics' => $this->emptyDiagnostics('xlsx', ['MIME type validation failed.']),
+            ], 422);
+        }
+
         try {
             [$records, $diagnostics, $preview] = $extension === 'xlsx'
                 ? $extractionService->extractXlsx($path)
@@ -48,6 +74,10 @@ class ExtractionController extends Controller
             $response = ['ok' => false, 'error' => $exception->getMessage()];
             if ($exception->diagnostics !== null) {
                 $response['diagnostics'] = $exception->diagnostics;
+
+                if ($extension === 'xlsx' && $exception->getMessage() === 'The XLSX workbook could not be read.') {
+                    $response['diagnostics']['sampleRejected'] = ['The XLSX workbook content could not be read.'];
+                }
             }
 
             return response()->json($response, $exception->status);

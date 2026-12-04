@@ -2,14 +2,19 @@
 
 namespace Tests\Feature\Http\Controllers\Api;
 
+use App\Models\User;
 use App\Services\MatchingService;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use RuntimeException;
 use Tests\TestCase;
 
 class MatchingControllerTest extends TestCase
 {
+    use RefreshDatabase;
+
     public function test_valid_records_return_200_with_matches_and_performance(): void
     {
+        $this->actingAs(User::factory()->create());
         $records = $this->matchingRecords();
 
         $response = $this->postJson('/api/match', ['records' => $records]);
@@ -31,6 +36,7 @@ class MatchingControllerTest extends TestCase
 
     public function test_missing_records_return_400_with_original_error(): void
     {
+        $this->actingAs(User::factory()->create());
         $response = $this->postJson('/api/match');
 
         $response
@@ -43,6 +49,7 @@ class MatchingControllerTest extends TestCase
 
     public function test_non_array_record_returns_400_instead_of_reaching_matcher(): void
     {
+        $this->actingAs(User::factory()->create());
         $response = $this->postJson('/api/match', ['records' => ['invalid-record']]);
 
         $response
@@ -55,6 +62,7 @@ class MatchingControllerTest extends TestCase
 
     public function test_empty_record_array_preserves_original_successful_response(): void
     {
+        $this->actingAs(User::factory()->create());
         $response = $this->postJson('/api/match', ['records' => []]);
 
         $response
@@ -68,6 +76,7 @@ class MatchingControllerTest extends TestCase
 
     public function test_unexpected_matching_failure_returns_500_with_original_error(): void
     {
+        $this->actingAs(User::factory()->create());
         $this->mock(MatchingService::class)
             ->shouldReceive('matchRecordsDetailed')
             ->once()

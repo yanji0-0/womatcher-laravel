@@ -1,6 +1,6 @@
 # Work Order Matcher
 
-Laravel application for extracting work-order records from PDF/XLSX files and matching 7-digit Sequence records with 9-digit ELB work orders. It is database-free: uploads use PHP temporary storage, working records remain in browser memory, and no user accounts are persisted.
+Laravel application for extracting work-order records from PDF/XLSX files and matching 7-digit Sequence records with 9-digit ELB work orders. Work-order documents and matching results are not persisted: uploads use PHP temporary storage, and working records remain in browser memory. The database is reserved for account management; no work-order tables are used.
 
 ## Local requirements
 
@@ -12,8 +12,11 @@ cp .env.example .env
 php artisan key:generate
 npm ci
 npm run build
+php artisan migrate
 php artisan test
 ```
+
+Configure `INITIAL_ADMIN_NAME`, `INITIAL_ADMIN_EMAIL`, and `INITIAL_ADMIN_PASSWORD` in the local environment before running `php artisan db:seed --class=AdminSeeder`. The initial password must be at least 16 characters.
 
 ## Production Docker image
 
@@ -39,8 +42,10 @@ The included `render.yaml` defines one Docker web service with no database or pe
 3. Confirm that Render detects `render.yaml` and one Docker web service.
 4. Set `APP_KEY` to the complete output of `php artisan key:generate --show`. Keep it unchanged across deployments.
 5. Set `APP_URL` to the final HTTPS service URL, such as `https://womatcher-laravel.onrender.com`.
-6. Review the unauthenticated-API warning below before creating the service.
-7. Create the Blueprint, wait for `/health` to pass, then perform the full smoke test.
+6. Configure a durable relational database for account records and database sessions. The Blueprint does not provision one, and the container filesystem is ephemeral; do not deploy the authenticated application until this is configured.
+7. Set the initial administrator values as deployment secrets. Do not put credentials in the Blueprint or repository.
+8. Apply migrations and initialize the administrator once the database is available. Remove the bootstrap password secret after initialization unless you are intentionally resetting the account.
+9. Create the Blueprint, wait for `/health` to pass, then perform the authenticated smoke test.
 
 Render supplies `PORT`; the startup script maps it to NGINX. TLS terminates at Render's proxy, and Laravel trusts forwarded host/protocol headers so HTTPS detection and HSTS are correct.
 
@@ -54,7 +59,11 @@ Render supplies `PORT`; the startup script maps it to NGINX. TLS terminates at R
 | `APP_DEBUG` | Yes | `false`; startup rejects another value |
 | `LOG_CHANNEL` | Yes | `stderr` |
 | `LOG_LEVEL` | No | `warning` |
-| `SESSION_DRIVER` | Yes | `array`; server sessions are unused |
+| `DB_CONNECTION`, database credentials | Yes | Persistent relational database for accounts and sessions; configure according to `config/database.php` |
+| `SESSION_DRIVER` | Yes | `database` |
+| `SESSION_ENCRYPT` | Yes | `true` |
+| `SESSION_SECURE_COOKIE` | Yes | `true` |
+| `INITIAL_ADMIN_NAME`, `INITIAL_ADMIN_EMAIL`, `INITIAL_ADMIN_PASSWORD` | Bootstrap | Secret environment values used only when initializing or intentionally resetting the first admin |
 | `CACHE_STORE`, `CACHE_LIMITER` | Yes | `file`; used for rate limiting |
 | `QUEUE_CONNECTION` | Yes | `sync` |
 | `WOM_MAX_UPLOAD_KILOBYTES` | No | `25600` (25 MB) |
@@ -68,11 +77,26 @@ Render supplies `PORT`; the startup script maps it to NGINX. TLS terminates at R
 
 Never commit `.env` files or secrets. Do not regenerate `APP_KEY` at container startup.
 
+## Initial administrator account
+
+The users table is for account management only. Before initializing an administrator, configure a persistent database connection; the current Render Blueprint does not provision a database or persistent disk. Do not use an ephemeral SQLite file for deployed accounts.
+
+Set `INITIAL_ADMIN_NAME`, `INITIAL_ADMIN_EMAIL`, and `INITIAL_ADMIN_PASSWORD` in the local environment or deployment secret store. Use a unique email address and a randomly generated password of at least 16 characters. Keep the password out of source control, command-line arguments, logs, and support tickets.
+
+Apply migrations and initialize or reset the administrator with:
+
+```bash
+php artisan migrate --force
+php artisan db:seed --class=AdminSeeder --force
+```
+
+The seeder is idempotent by email. Running it again for the same email updates that administrator's configured name and password and reactivates the account. Remove `INITIAL_ADMIN_PASSWORD` from the runtime environment after initialization; supply a new secret only when intentionally resetting the administrator.
+
 ## Health and temporary storage
 
 `GET /health` returns minimal JSON and HTTP 200 after Laravel boots. It does not call extraction, matching, a database, or an external service. Docker and Render both use it.
 
-The application accepts one PDF/XLSX at a time. Laravel limits files to 25 MB; PHP and NGINX allow 27 MB bodies for multipart overhead. Uploads use `/tmp/womatcher`, which is private to `www-data` and ephemeral. Requests rejected by NGINX/PHP before Laravel runs may not receive Laravel's JSON 413 response.
+The application accepts one PDF/XLSX at a time. Laravel limits files to 25 MB; PHP and NGINX allow 27 MB bodies for multipart overhead. Uploads use the private, ephemeral PHP temporary directory; Laravel removes the temporary upload after processing. Requests rejected by NGINX/PHP before Laravel runs may not receive Laravel's JSON 413 response.
 
 Extraction validation errors include `diagnostics.failedRules`; PHP upload failures also include the numeric and symbolic PHP upload error code. Requests rejected at `post_max_size` identify that server limit separately. Check the web/FPM PHP configuration and temporary-directory permissions when diagnosing deployed uploads; CLI `php -i` values may differ.
 
@@ -82,11 +106,11 @@ Render's filesystem is ephemeral by default. That is intentional: uploads, rate-
 
 Render free services can spin down after inactivity, restart at any time, have no persistent disk, and are not recommended for production workloads. Cold starts can delay the first request. The free service is memory-constrained, so PHP-FPM is configured for one request worker.
 
-## Security warning
+## Security status
 
-The extraction and matching APIs are intentionally unauthenticated. Anyone who can reach the URL can submit documents and consume CPU/memory within configured limits. Rate limiting, validation, security headers, and resource limits reduce abuse but do not provide authorization or document confidentiality.
+The matcher, extraction API, matching API, and account-management routes require an active session. Admin-only account management is enforced server-side. Uploaded documents are content-validated, processed from private temporary storage, and removed after processing; extracted records and matching results remain in browser memory.
 
-Do not use this public configuration for sensitive operational documents. Add an approved access-control layer, private network boundary, or authenticated gateway first. Never put real company work orders in source control, fixtures, logs, support tickets, or screenshots.
+Authentication and temporary processing do not by themselves establish approval for confidential company data. The current Render Blueprint has no persistent database, so it is not ready to serve authenticated accounts until durable database infrastructure is configured. Obtain the organization's security review and approval, and use an approved private network boundary or gateway where required, before processing real work orders. Never put real company documents in source control, fixtures, logs, support tickets, or screenshots.
 
 ## Verification and troubleshooting
 

@@ -4,6 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="description" content="PDF-based work order matching workspace">
+  <meta name="csrf-token" content="{{ csrf_token() }}">
   <title>Work Order Matcher</title>
   <link rel="icon" type="image/png" href="{{ asset('images/aviation-maintenance-logo.png') }}">
   <link rel="apple-touch-icon" href="{{ asset('images/aviation-maintenance-logo.png') }}">
@@ -20,7 +21,36 @@
       <span>Work Order Matcher</span>
     </a>
     <div class="topbar-actions">
-      <div class="session-indicator" title="Current matching session"><span class="session-dot"></span><span>Session</span><strong id="sessionName">WOM-2026-042</strong></div>
+      <div class="account-controls">
+        <details class="account-menu">
+          <summary
+            class="account-identity"
+            aria-label="Account options for {{ auth()->user()->name }}"
+            title="{{ auth()->user()->name }}"
+          >
+            <span class="account-avatar" aria-hidden="true">{{ mb_strtoupper(mb_substr(auth()->user()->name, 0, 1)) }}</span>
+            <span class="account-copy">
+              <span class="account-name">{{ auth()->user()->name }}</span>
+              <span class="account-role">{{ ucfirst(auth()->user()->role) }}</span>
+            </span>
+            <svg class="account-caret" viewBox="0 0 16 16" aria-hidden="true"><path d="m3 6 5 5 5-5"/></svg>
+          </summary>
+          <div class="account-dropdown">
+            <div class="account-dropdown-info">
+              <strong>{{ auth()->user()->name }}</strong>
+              <span>{{ auth()->user()->email }}</span>
+              <span class="account-role">{{ ucfirst(auth()->user()->role) }}</span>
+            </div>
+            @if (auth()->user()->role === \App\Models\User::ROLE_ADMIN)
+              <a class="account-dropdown-link" href="{{ route('admin.dashboard') }}">Admin dashboard</a>
+            @endif
+            <form method="POST" action="{{ route('logout') }}">
+              @csrf
+              <button class="account-logout" type="submit">Log out</button>
+            </form>
+          </div>
+        </details>
+      </div>
       <button class="theme-toggle" id="themeToggle" type="button" aria-label="Switch to dark mode" aria-pressed="false" title="Switch appearance">
         <svg class="theme-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.5"/><path d="M12 2v2M12 20v2M4.93 4.93l1.42 1.42M17.65 17.65l1.42 1.42M2 12h2M20 12h2M4.93 19.07l1.42-1.42M17.65 6.35l1.42-1.42"/></svg>
         <svg class="theme-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 15.2A8.5 8.5 0 0 1 8.8 4 8.5 8.5 0 1 0 20 15.2Z"/></svg>

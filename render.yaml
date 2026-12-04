@@ -24,7 +24,9 @@ services:
       - key: LOG_LEVEL
         value: warning
       - key: SESSION_DRIVER
-        value: array
+        value: database
+      - key: SESSION_ENCRYPT
+        value: "true"
       - key: SESSION_SECURE_COOKIE
         value: "true"
       - key: CACHE_STORE

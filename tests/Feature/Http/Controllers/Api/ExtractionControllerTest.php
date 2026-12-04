@@ -2,7 +2,10 @@
 
 namespace Tests\Feature\Http\Controllers\Api;
 
+use App\Exceptions\ExtractionException;
+use App\Models\User;
 use App\Services\ExtractionService;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use PhpOffice\PhpSpreadsheet\Cell\DataType;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
@@ -12,15 +15,21 @@ use Tests\TestCase;
 
 class ExtractionControllerTest extends TestCase
 {
+    use RefreshDatabase;
+
     public function test_valid_xlsx_upload_returns_200_with_original_response_structure(): void
     {
+        $this->actingAs(User::factory()->create());
         $path = $this->spreadsheetFixture();
         $file = new UploadedFile($path, 'work-orders.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', null, true);
 
         try {
             $response = $this->post('/api/extract', ['file' => $file], ['Accept' => 'application/json']);
+            $this->assertFileDoesNotExist($path);
         } finally {
-            unlink($path);
+            if (is_file($path)) {
+                unlink($path);
+            }
         }
 
         $response
@@ -41,13 +50,17 @@ class ExtractionControllerTest extends TestCase
 
     public function test_valid_pdf_upload_returns_200_with_normalized_records(): void
     {
+        $this->actingAs(User::factory()->create());
         $path = $this->pdfFixture();
         $file = new UploadedFile($path, 'work-orders.pdf', 'application/pdf', null, true);
 
         try {
             $response = $this->post('/api/extract', ['file' => $file], ['Accept' => 'application/json']);
+            $this->assertFileDoesNotExist($path);
         } finally {
-            unlink($path);
+            if (is_file($path)) {
+                unlink($path);
+            }
         }
 
         $response
@@ -63,6 +76,7 @@ class ExtractionControllerTest extends TestCase
 
     public function test_unreadable_temporary_file_returns_500_with_diagnostics(): void
     {
+        $this->actingAs(User::factory()->create());
         $path = $this->pdfFixture();
         $file = new UploadedFile($path, 'work-orders.pdf', 'application/pdf', null, true);
         $this->app->bind(ExtractionService::class, function () use ($path): ExtractionService {
@@ -94,6 +108,7 @@ class ExtractionControllerTest extends TestCase
 
     public function test_missing_upload_returns_400_with_original_error(): void
     {
+        $this->actingAs(User::factory()->create());
         $response = $this->postJson('/api/extract');
 
         $response
@@ -110,6 +125,7 @@ class ExtractionControllerTest extends TestCase
 
     public function test_unsupported_extension_returns_422_with_original_error(): void
     {
+        $this->actingAs(User::factory()->create());
         $file = UploadedFile::fake()->createWithContent('work-orders.txt', 'not a supported document');
 
         $response = $this->post('/api/extract', ['file' => $file], ['Accept' => 'application/json']);
@@ -128,6 +144,7 @@ class ExtractionControllerTest extends TestCase
 
     public function test_pdf_extension_with_invalid_content_returns_422_with_diagnostics(): void
     {
+        $this->actingAs(User::factory()->create());
         $file = UploadedFile::fake()->createWithContent('work-orders.pdf', 'not a PDF');
 
         $response = $this->post('/api/extract', ['file' => $file], ['Accept' => 'application/json']);
@@ -141,23 +158,28 @@ class ExtractionControllerTest extends TestCase
             ->assertJsonPath('diagnostics.sampleRejected.0', 'MIME type validation failed.');
     }
 
-    public function test_xlsx_without_required_columns_returns_422_with_original_error_and_diagnostics(): void
+    public function test_xlsx_extension_with_non_workbook_content_returns_422_without_exposing_a_path(): void
     {
+        $this->actingAs(User::factory()->create());
         $file = UploadedFile::fake()->createWithContent('work-orders.xlsx', 'not a workbook');
+        $path = $file->getRealPath();
 
         $response = $this->post('/api/extract', ['file' => $file], ['Accept' => 'application/json']);
 
         $response
             ->assertUnprocessable()
             ->assertJsonPath('ok', false)
-            ->assertJsonPath('error', 'Required columns could not be identified safely from their contents.')
+            ->assertJsonPath('error', 'The uploaded file is not a valid XLSX workbook.')
             ->assertJsonPath('diagnostics.fileType', 'xlsx')
-            ->assertJsonPath('diagnostics.parsedRows', 0)
-            ->assertJsonPath('diagnostics.rejectedRows', 3);
+            ->assertJsonPath('diagnostics.rejectedRows', 1)
+            ->assertDontSee($path, false);
+
+        $this->assertFileDoesNotExist($path);
     }
 
     public function test_unexpected_extraction_failure_returns_500_with_original_error(): void
     {
+        $this->actingAs(User::factory()->create());
         $path = $this->spreadsheetFixture();
         $file = new UploadedFile($path, 'work-orders.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', null, true);
         $this->mock(ExtractionService::class)
@@ -167,8 +189,11 @@ class ExtractionControllerTest extends TestCase
 
         try {
             $response = $this->post('/api/extract', ['file' => $file], ['Accept' => 'application/json']);
+            $this->assertFileDoesNotExist($path);
         } finally {
-            unlink($path);
+            if (is_file($path)) {
+                unlink($path);
+            }
         }
 
         $response
@@ -177,6 +202,30 @@ class ExtractionControllerTest extends TestCase
                 'ok' => false,
                 'error' => 'The extraction service encountered an internal error. Check the PHP error log for details.',
             ]);
+    }
+
+    public function test_unreadable_workbook_diagnostics_do_not_expose_temporary_paths(): void
+    {
+        $this->actingAs(User::factory()->create());
+        $path = $this->spreadsheetFixture();
+        $file = new UploadedFile($path, 'work-orders.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', null, true);
+        $this->mock(ExtractionService::class)
+            ->shouldReceive('extractXlsx')
+            ->once()
+            ->with($path)
+            ->andThrow(new ExtractionException(
+                'The XLSX workbook could not be read.',
+                diagnostics: ['sampleRejected' => [$path]],
+            ));
+
+        $response = $this->post('/api/extract', ['file' => $file], ['Accept' => 'application/json']);
+
+        $response
+            ->assertUnprocessable()
+            ->assertJsonPath('error', 'The XLSX workbook could not be read.')
+            ->assertJsonPath('diagnostics.sampleRejected.0', 'The XLSX workbook content could not be read.')
+            ->assertDontSee($path, false);
+        $this->assertFileDoesNotExist($path);
     }
 
     private function spreadsheetFixture(): string

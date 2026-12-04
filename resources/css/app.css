@@ -2,3 +2,219 @@
 @import './work-order-matcher.css';
 
 @source '../views/**/*.blade.php';
+
+.account-controls {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
+.account-menu {
+    position: relative;
+}
+
+.account-identity {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    max-width: 245px;
+    padding: 4px 10px 4px 5px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface-alt);
+    cursor: pointer;
+    list-style: none;
+}
+
+.account-identity::-webkit-details-marker {
+    display: none;
+}
+
+.account-avatar {
+    display: grid;
+    flex: none;
+    width: 28px;
+    height: 28px;
+    place-items: center;
+    border-radius: 50%;
+    background: var(--primary-soft);
+    color: var(--primary);
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.account-copy {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+}
+
+.account-name {
+    overflow: hidden;
+    max-width: 145px;
+    color: var(--text);
+    font-size: 12px;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.account-role {
+    flex: none;
+    padding: 3px 7px;
+    border-radius: 999px;
+    background: var(--surface);
+    color: var(--muted);
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: .04em;
+    text-transform: uppercase;
+}
+
+.account-caret {
+    flex: none;
+    width: 13px;
+    height: 13px;
+    color: var(--muted);
+    transition: transform .18s ease;
+}
+
+.account-caret path {
+    fill: none;
+    stroke: currentColor;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 1.6;
+}
+
+.account-menu[open] .account-caret {
+    transform: rotate(180deg);
+}
+
+.account-dropdown {
+    position: absolute;
+    top: calc(100% + 10px);
+    right: 0;
+    z-index: 100;
+    width: min(280px, calc(100vw - 24px));
+    padding: 8px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--surface);
+    box-shadow: 0 12px 30px rgb(15 23 42 / 16%);
+    color: var(--text);
+}
+
+.account-dropdown-info {
+    display: grid;
+    gap: 4px;
+    padding: 10px 10px 12px;
+    border-bottom: 1px solid var(--border);
+}
+
+.account-dropdown-info strong {
+    overflow-wrap: anywhere;
+    color: var(--text);
+    font-size: 13px;
+}
+
+.account-dropdown-info > span:not(.account-role) {
+    overflow-wrap: anywhere;
+    color: var(--muted);
+    font-size: 12px;
+}
+
+.account-dropdown-info .account-role {
+    justify-self: start;
+    margin-top: 3px;
+}
+
+.account-dropdown-link {
+    display: block;
+    padding: 10px;
+    border-radius: 6px;
+    color: var(--primary);
+    font-size: 12px;
+    font-weight: 600;
+    text-decoration: none;
+}
+
+.account-dropdown-link:hover {
+    background: var(--primary-soft);
+}
+
+.account-controls form {
+    margin: 0;
+}
+
+.account-dropdown .account-logout {
+    width: 100%;
+    min-height: 38px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--danger);
+    cursor: pointer;
+    font: inherit;
+    font-size: 12px;
+    text-align: left;
+}
+
+.account-dropdown .account-logout:hover {
+    background: var(--danger-soft);
+}
+
+.account-dropdown-link:focus-visible,
+.account-logout:focus-visible,
+.account-identity:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+}
+
+@media (max-width: 900px) {
+    .account-identity {
+        max-width: 190px;
+    }
+
+    .account-name {
+        max-width: 90px;
+    }
+}
+
+@media (max-width: 600px) {
+    .topbar {
+        height: auto;
+        min-height: 58px;
+        flex-wrap: wrap;
+        gap: 6px;
+        padding: 8px 10px;
+    }
+
+    .topbar-actions {
+        flex: 1 1 100%;
+        min-width: 0;
+        flex-wrap: wrap;
+        justify-content: flex-end;
+        gap: 5px;
+    }
+
+    .account-controls {
+        gap: 4px;
+    }
+
+    .account-identity {
+        padding: 3px;
+    }
+
+    .account-name {
+        display: none;
+    }
+
+    .account-role {
+        font-size: 9px;
+    }
+}
