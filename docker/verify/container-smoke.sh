@@ -64,7 +64,7 @@ docker run --detach \
     --env APP_DEBUG=false \
     --env LOG_CHANNEL=stderr \
     --env LOG_LEVEL=warning \
-    --env SESSION_DRIVER=file \
+    --env SESSION_DRIVER=database \
     --env CACHE_STORE=file \
     --env CACHE_LIMITER=file \
     --env QUEUE_CONNECTION=sync \
@@ -79,9 +79,8 @@ docker run --detach \
 wait_for_health
 jq -e '.status == "ok" and length == 1' "$responses/health.json" >/dev/null || fail 'Health response was not the minimal expected JSON.'
 
-docker exec "$container" touch "$database_path"
-docker exec "$container" php artisan migrate --force --no-interaction >/dev/null || fail 'Database migrations failed.'
-docker exec "$container" php artisan db:seed --class=AdminSeeder --force --no-interaction >/dev/null || fail 'Initial admin seeding failed.'
+docker exec "$container" test -f "$database_path" || fail 'SQLite database was not created during startup.'
+docker exec "$container" php artisan migrate:status --no-interaction >/dev/null || fail 'Database migrations were not completed during startup.'
 
 assert_status 302 "http://127.0.0.1:${port}/"
 grep -Eiq '^Location: https?://[^/]+/login|^Location: /login' "$responses/http-headers" || fail 'Unauthenticated dashboard request did not redirect to login.'

@@ -25,6 +25,10 @@ services:
         value: warning
       - key: SESSION_DRIVER
         value: database
+      - key: DB_CONNECTION
+        value: sqlite
+      - key: DB_DATABASE
+        value: /var/www/html/database/database.sqlite
       - key: SESSION_ENCRYPT
         value: "true"
       - key: SESSION_SECURE_COOKIE
@@ -81,3 +85,9 @@ services:
         value: /health
       - key: SHOW_WELCOME_MESSAGE
         value: "false"
+      - key: INITIAL_ADMIN_NAME
+        sync: false
+      - key: INITIAL_ADMIN_EMAIL
+        sync: false
+      - key: INITIAL_ADMIN_PASSWORD
+        sync: false
