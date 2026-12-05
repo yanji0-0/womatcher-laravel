@@ -6,6 +6,7 @@ use App\Models\User;
 use App\Services\MatchingService;
 use App\Services\WorkOrderReferenceService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Log;
 use RuntimeException;
 use Tests\TestCase;
 
@@ -121,6 +122,7 @@ class MatchingControllerTest extends TestCase
     public function test_unexpected_matching_failure_returns_500_with_original_error(): void
     {
         $this->actingAs(User::factory()->create());
+        Log::spy();
         $this->mock(MatchingService::class)
             ->shouldReceive('matchRecordsDetailed')
             ->once()
@@ -134,6 +136,14 @@ class MatchingControllerTest extends TestCase
                 'ok' => false,
                 'error' => 'The matching service encountered an internal error. Check the PHP error log for details.',
             ]);
+
+        Log::shouldHaveReceived('warning')
+            ->once()
+            ->with('Work order matching request was slow or unsuccessful.', \Mockery::on(
+                static fn (array $context): bool => $context['status'] === 500
+                    && isset($context['duration_ms'], $context['peak_memory_bytes'])
+                    && array_keys($context) === ['status', 'duration_ms', 'peak_memory_bytes']
+            ));
     }
 
     private function matchingRecords(): array

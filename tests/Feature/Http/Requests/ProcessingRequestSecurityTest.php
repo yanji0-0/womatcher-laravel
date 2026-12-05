@@ -6,6 +6,7 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\RateLimiter;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class ProcessingRequestSecurityTest extends TestCase
@@ -115,6 +116,32 @@ class ProcessingRequestSecurityTest extends TestCase
                 'ok' => false,
                 'error' => 'No extracted records were supplied.',
             ]);
+    }
+
+    #[DataProvider('invalidMatchingRecordFields')]
+    public function test_match_returns_400_for_invalid_nested_record_values(array $record): void
+    {
+        $this->actingAs(User::factory()->create());
+
+        $response = $this->postJson('/api/match', ['records' => [$record]]);
+
+        $response
+            ->assertBadRequest()
+            ->assertExactJson([
+                'ok' => false,
+                'error' => 'No extracted records were supplied.',
+            ]);
+    }
+
+    public static function invalidMatchingRecordFields(): array
+    {
+        return [
+            'string field type' => [['identifier' => ['invalid']]],
+            'integer field type' => [['sourceRow' => '1.5']],
+            'null boolean' => [['valid' => null]],
+            'review reason count' => [['reviewReasons' => array_fill(0, 21, 'reason')]],
+            'review reason length' => [['reviewReasons' => [str_repeat('x', 256)]]],
+        ];
     }
 
     public function test_processing_endpoints_return_json_429_after_rate_limit_is_exhausted(): void

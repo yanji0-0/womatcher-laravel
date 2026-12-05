@@ -160,6 +160,37 @@ class MatchingServiceTest extends TestCase
         $this->assertSame('100000013', $matches[0]['elb']);
     }
 
+    public function test_confirms_similar_descriptions_with_long_shared_prefixes_and_suffixes(): void
+    {
+        $prefix = str_repeat('INSPECT HYDRAULIC PANEL ', 10);
+        $suffix = str_repeat('CHECK FASTENERS ', 20);
+        $records = [
+            [
+                'identifier' => '7000991',
+                'type' => 'Sequence',
+                'date' => '2026-08-12',
+                'description' => $prefix.'REMOVE PANEL'.$suffix,
+                'closingSign' => 'TECH-1',
+                'closingStation' => 'MNL',
+                'aircraft' => 'RP-C123',
+            ],
+            [
+                'identifier' => '100000991',
+                'type' => 'ELB WO',
+                'date' => '2026-08-12',
+                'description' => $prefix.'REMOVE PANNEL'.$suffix,
+                'closingSign' => 'TECH-1',
+                'closingStation' => 'MNL',
+                'aircraft' => 'RP-C123',
+            ],
+        ];
+
+        $match = (new MatchingService)->matchRecords($records)[0];
+
+        $this->assertSame('Confirmed', $match['status']);
+        $this->assertSame('100000991', $match['elb']);
+    }
+
     public function test_bounds_fuzzy_comparisons_for_large_datasets(): void
     {
         $records = [];

@@ -9,7 +9,7 @@ fixtures="$(mktemp -d)"
 responses="$(mktemp -d)"
 app_key="base64:$(openssl rand -base64 32)"
 admin_password="$(openssl rand -hex 24)"
-database_path=/tmp/womatcher/verification.sqlite
+database_path=/tmp/verification.sqlite
 
 cleanup() {
     docker rm -f "$container" >/dev/null 2>&1 || true
@@ -41,7 +41,7 @@ assert_status() {
     local expected="$1"
     shift
     local actual
-    actual="$(curl --silent --show-error --dump-header "$responses/http-headers" --output "$responses/http-body" --write-out '%{http_code}' "$@")"
+    actual="$(curl --silent --show-error --dump-header "$responses/http-headers" --output "$responses/http-body" --write-out '%{http_code}' --cookie-jar "$responses/cookies" "$@")"
     [[ "$actual" == "$expected" ]] || fail "Expected HTTP ${expected}, received ${actual}: $(cat "$responses/http-body")"
 }
 
@@ -87,6 +87,7 @@ grep -Eiq '^Location: https?://[^/]+/login|^Location: /login' "$responses/http-h
 assert_status 200 --cookie-jar "$responses/cookies" "http://127.0.0.1:${port}/login"
 csrf_token="$(sed -n 's/.*name="_token" value="\([^"]*\)".*/\1/p' "$responses/http-body" | head -n 1)"
 [[ -n "$csrf_token" ]] || fail 'Login page did not contain a CSRF token.'
+login_csrf_token="$csrf_token"
 assert_status 302 \
     --cookie "$responses/cookies" \
     --cookie-jar "$responses/cookies" \
@@ -97,6 +98,9 @@ assert_status 302 \
 
 assert_status 200 --cookie "$responses/cookies" "http://127.0.0.1:${port}/"
 grep -q 'Work Order Matcher' "$responses/http-body" || fail 'Main page did not contain the application title.'
+csrf_token="$(sed -n 's/.*<meta name="csrf-token" content="\([^"]*\)".*/\1/p' "$responses/http-body" | head -n 1)"
+[[ -n "$csrf_token" ]] || fail 'Authenticated page did not contain a refreshed CSRF token.'
+[[ "$csrf_token" != "$login_csrf_token" ]] || fail 'The CSRF token was not rotated after login.'
 mapfile -t assets < <(grep -Eo '/build/assets/[^" ]+\.(css|js)' "$responses/http-body" | sort -u)
 [[ "${#assets[@]}" -ge 2 ]] || fail 'Compiled CSS and JavaScript asset URLs were not found.'
 for asset in "${assets[@]}"; do
@@ -133,9 +137,10 @@ jq -e '.ok == true and .matches[0].sequence == "4726170" and .matches[0].elb == 
 
 assert_status 400 --cookie "$responses/cookies" --header 'Accept: application/json' --header "X-CSRF-TOKEN: ${csrf_token}" --request POST "http://127.0.0.1:${port}/api/extract"
 jq -e '.ok == false and .error == "Upload one PDF or XLSX file to extract."' "$responses/http-body" >/dev/null || fail 'Missing-upload JSON error contract changed.'
-assert_status 404 --header 'Accept: application/json' "http://127.0.0.1:${port}/api/not-a-route"
+assert_status 404 --cookie "$responses/cookies" --header 'Accept: application/json' "http://127.0.0.1:${port}/api/not-a-route"
 
-dd if=/dev/zero of="$fixtures/oversized.pdf" bs=1024 count=65 status=none
+cp "$fixtures/synthetic-work-orders.pdf" "$fixtures/oversized.pdf"
+dd if=/dev/zero bs=1024 count=65 status=none >> "$fixtures/oversized.pdf"
 assert_status 413 \
     --cookie "$responses/cookies" \
     --header 'Accept: application/json' \
@@ -151,7 +156,8 @@ done
 [[ "$(docker exec "$container" id -u)" != '0' ]] || fail 'Runtime container is running as root.'
 docker exec "$container" sh -c 'test -w /tmp/womatcher && test -w /var/www/html/bootstrap/cache && test -w /var/www/html/storage && test "$(stat -c %a /tmp/womatcher)" = 700 && touch /tmp/womatcher/permission-check && rm /tmp/womatcher/permission-check' || fail 'Runtime writable-directory permissions are incorrect.'
 docker exec "$container" php -r 'exit(ini_get("upload_max_filesize") === "25M" && ini_get("post_max_size") === "27M" && ini_get("max_file_uploads") === "1" ? 0 : 1);' || fail 'PHP upload limits do not match the production image contract.'
-[[ -z "$(docker exec "$container" find /tmp/womatcher -mindepth 1 -maxdepth 1 -print -quit)" ]] || fail 'Temporary upload files remained after requests completed.'
+temporary_uploads="$(docker exec "$container" find /tmp/womatcher -mindepth 1 -maxdepth 1 -printf '%f ')"
+[[ -z "$temporary_uploads" ]] || fail "Temporary upload files remained after requests completed: ${temporary_uploads}"
 
 for path in \
     /var/www/html/.env \
