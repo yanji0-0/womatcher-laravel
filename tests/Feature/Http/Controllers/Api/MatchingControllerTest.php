@@ -29,7 +29,7 @@ class MatchingControllerTest extends TestCase
             ->assertOk()
             ->assertExactJsonStructure([
                 'ok',
-                'matches' => ['*' => ['id', 'sequence', 'elb', 'rawSimilarityScore', 'finalMatchScore', 'score', 'scoreThreshold', 'classification', 'status', 'explanation', 'evidence', 'sourceOccurrence', 'sourceOccurrenceCount']],
+                'matches' => ['*' => ['id', 'sequence', 'elb', 'rawSimilarityScore', 'finalMatchScore', 'score', 'scoreThreshold', 'classification', 'status', 'explanation', 'evidence', 'sourceOccurrence' => ['sequence' => ['identifier', 'recordIndex', 'page', 'row'], 'elb' => ['identifier', 'recordIndex', 'page', 'row', 'aircraftRegistration', 'defectId', 'closingDate', 'closingStation', 'state']], 'sourceOccurrenceCount']],
                 'performance' => ['totalMs', 'prepareMs', 'referenceDataLoadMs', 'indexMs', 'matchingMs', 'possiblePairs', 'candidatePairs', 'shortlistedPairs', 'fuzzyComparisons', 'confirmedCount', 'reviewQueueCount', 'blockedReasons', 'peakMemoryBytes'],
             ])
             ->assertJsonPath('ok', true)
@@ -42,6 +42,47 @@ class MatchingControllerTest extends TestCase
             ->assertJsonPath('matches.0.evidence.sequenceClosingStationReferenceStatus', 'UNKNOWN')
             ->assertJsonPath('performance.possiblePairs', 1)
             ->assertJsonPath('performance.confirmedCount', 1);
+    }
+
+    public function test_matched_result_exposes_metadata_only_from_the_selected_elb_record(): void
+    {
+        $this->actingAs(User::factory()->create());
+        $records = [
+            [
+                'woNumber' => '0012345',
+                'recordType' => 'Sequence',
+                'aircraftRegistration' => 'SEQUENCE-AC',
+                'defectId' => 'SEQUENCE-DEFECT',
+                'state' => 'SEQUENCE-STATE',
+                'header' => 'INSPECT CABIN PANEL',
+                'text' => 'DIRECT SEQUENCE LINK',
+                'closingDate' => '2026-01-02',
+                'closingStation' => 'SEQ',
+            ],
+            [
+                'woNumber' => '001234567',
+                'recordType' => 'ELB WO',
+                'aircraftRegistration' => 'ELB-AC',
+                'defectId' => '00000731',
+                'state' => 'CLOSED',
+                'header' => '0012345 INSPECT CABIN PANEL',
+                'text' => 'DIRECT SEQUENCE LINK',
+                'closingDate' => '2026-03-04',
+                'closingStation' => 'ILO',
+            ],
+        ];
+
+        $response = $this->postJson('/api/match', ['records' => $records]);
+
+        $response
+            ->assertOk()
+            ->assertJsonPath('matches.0.sequence', '0012345')
+            ->assertJsonPath('matches.0.elb', '001234567')
+            ->assertJsonPath('matches.0.sourceOccurrence.elb.aircraftRegistration', 'ELB-AC')
+            ->assertJsonPath('matches.0.sourceOccurrence.elb.defectId', '00000731')
+            ->assertJsonPath('matches.0.sourceOccurrence.elb.closingDate', '2026-03-04')
+            ->assertJsonPath('matches.0.sourceOccurrence.elb.closingStation', 'ILO')
+            ->assertJsonPath('matches.0.sourceOccurrence.elb.state', 'CLOSED');
     }
 
     public function test_missing_records_return_400_with_original_error(): void

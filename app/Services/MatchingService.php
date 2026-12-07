@@ -502,6 +502,7 @@ class MatchingService
             'issueDate' => $issueDate,
             'issueStation' => '',
             'closingDate' => trim((string) ($record['closingDate'] ?? '')),
+            'closingDateOriginal' => trim((string) ($record['closingDateOriginal'] ?? $record['closingDate'] ?? '')),
             'closingSign' => trim((string) ($record['closingSign'] ?? '')),
             'closingStation' => trim((string) ($record['closingStation'] ?? '')),
             'esignDoc' => '',
@@ -898,10 +899,20 @@ class MatchingService
             'page' => $record['sourcePage'],
             'row' => $record['sourceRow'],
         ];
+        $elbSource = $source($elb);
+        if ($elbSource !== null) {
+            $elbSource += [
+                'aircraftRegistration' => (string) ($elb['aircraftRegistration'] ?? ''),
+                'defectId' => (string) ($elb['defectId'] ?? ''),
+                'closingDate' => (string) ($elb['closingDate'] ?? $elb['closingDateOriginal'] ?? ''),
+                'closingStation' => (string) ($elb['closingStation'] ?? ''),
+                'state' => (string) ($elb['state'] ?? ''),
+            ];
+        }
 
         return [
             'sequence' => $source($sequence),
-            'elb' => $source($elb),
+            'elb' => $elbSource,
         ];
     }
 

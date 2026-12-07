@@ -1,5 +1,15 @@
 export const SCORE_THRESHOLD = 80;
 
+export const EXPORT_HEADERS = [
+    '7-digit Sequence No.',
+    '9-digit ELB WO',
+    'AC_REG',
+    'DEFECT_ID',
+    'CLOSING_DATE',
+    'CLOSING_STATION',
+    'STATE',
+];
+
 export function isManuallyConfirmed(match) {
     return Boolean(match && match.elb && (match.manuallyConfirmed === true || match.status === 'Confirmed'));
 }
@@ -36,24 +46,98 @@ export function effectiveClassification(match) {
     return 'Needs Review';
 }
 
-export function confirmedMatchesCsv(matches) {
-    const rows = matches.filter((match) => effectiveClassification(match) === 'Matched' && match.sequence && match.elb);
+export function confirmedMatchExportRows(matches) {
+    const sequences = new Set();
+    const elbs = new Set();
+    const rows = [];
 
-    return [
-        '7-digit Sequence No.,9-digit ELB WO',
-        ...rows.map((match) => `="${match.sequence}",="${match.elb}"`),
-    ].join('\n');
+    for (const match of matches) {
+        if (!match || match.status === 'Rejected') {
+            continue;
+        }
+
+        const score = Number(match.finalMatchScore ?? match.score);
+        const manuallyConfirmed = match.manuallyConfirmed === true && match.status === 'Confirmed';
+        const automaticallyMatched = match.status === 'Confirmed'
+            && match.classification === 'Matched'
+            && Number.isFinite(score)
+            && score >= SCORE_THRESHOLD
+            && score <= 100;
+        if (!manuallyConfirmed && !automaticallyMatched) {
+            continue;
+        }
+
+        if (
+            typeof match.sequence !== 'string'
+            || !/^\d{7}$/.test(match.sequence)
+            || typeof match.elb !== 'string'
+            || !/^\d{9}$/.test(match.elb)
+        ) {
+            continue;
+        }
+
+        const occurrence = match.sourceOccurrence;
+        const sequenceSource = occurrence?.sequence;
+        const elbSource = occurrence?.elb;
+        if (sequenceSource?.identifier !== match.sequence || elbSource?.identifier !== match.elb) {
+            continue;
+        }
+
+        if (sequences.has(match.sequence) || elbs.has(match.elb)) {
+            continue;
+        }
+
+        sequences.add(match.sequence);
+        elbs.add(match.elb);
+        rows.push({
+            sequence: match.sequence,
+            elb: match.elb,
+            aircraftRegistration: String(elbSource.aircraftRegistration ?? ''),
+            defectId: String(elbSource.defectId ?? ''),
+            closingDate: String(elbSource.closingDate ?? ''),
+            closingStation: String(elbSource.closingStation ?? ''),
+            state: String(elbSource.state ?? ''),
+        });
+    }
+
+    return rows;
 }
 
-export function safeCsvFilename(value) {
+export function confirmedMatchesCsv(matches) {
+    const rows = confirmedMatchExportRows(matches);
+    const csvRows = rows.map((row) => [
+        row.sequence,
+        row.elb,
+        row.aircraftRegistration,
+        row.defectId,
+        row.closingDate,
+        row.closingStation,
+        row.state,
+    ].map(toExcelCsvCell).join(','));
+
+    return `\uFEFF${EXPORT_HEADERS.join(',')}\r\n${csvRows.join('\r\n')}`;
+}
+
+function toExcelCsvCell(value) {
+    const formula = `="${String(value ?? '').replace(/"/g, '""')}"`;
+
+    return `"${formula.replace(/"/g, '""')}"`;
+}
+
+function safeExportFilename(value, extension) {
     let filename = String(value ?? '')
         .trim()
+        .replace(/\.(?:csv|xlsx)$/i, '')
         .replace(/[<>:"/\\|?*\u0000-\u001F]/g, '-')
         .replace(/[. ]+$/g, '') || 'confirmed-work-order-matches';
 
-    if (! filename.toLowerCase().endsWith('.csv')) {
-        filename += '.csv';
-    }
+    return `${filename}.${extension}`;
+}
 
-    return filename;
+export function safeCsvFilename(value) {
+    return safeExportFilename(value, 'csv');
+}
+
+export function safeXlsxFilename(value) {
+    return safeExportFilename(value, 'xlsx');
 }

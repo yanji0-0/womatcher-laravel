@@ -22,6 +22,23 @@ async function signIn(page) {
     await expect(page).toHaveURL('/');
 }
 
+function selectedSource(sequence, elb, metadata = {}) {
+    return {
+        sequence: { identifier: sequence, page: 1, row: 1 },
+        elb: {
+            identifier: elb,
+            page: 1,
+            row: 2,
+            aircraftRegistration: '',
+            defectId: '',
+            closingDate: '',
+            closingStation: '',
+            state: '',
+            ...metadata,
+        },
+    };
+}
+
 test('keeps account controls readable and in-bounds on mobile', async ({ browser }) => {
     const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
     const page = await context.newPage();
@@ -89,8 +106,8 @@ test('loads and processes real PDF and XLSX files through Laravel', async ({ bro
     const download = await downloadPromise;
     const csv = readFileSync(await download.path(), 'utf8').trim().split(/\r?\n/);
     expect(csv).toHaveLength(4);
-    expect(csv.every((row) => row.split(',').length === 2)).toBe(true);
-    expect(csv[0]).toBe('7-digit Sequence No.,9-digit ELB WO');
+    expect(csv.every((row) => row.split(',').length === 7)).toBe(true);
+    expect(csv[0].replace(/^\uFEFF/, '')).toBe('7-digit Sequence No.,9-digit ELB WO,AC_REG,DEFECT_ID,CLOSING_DATE,CLOSING_STATION,STATE');
 
     await page.locator('[data-view="workspace"]').click();
     await page.locator('#resetBtn').click();
@@ -128,10 +145,10 @@ test('supports manual confirmation and rejection while blocking duplicate ELB as
             body: JSON.stringify({
                 ok: true,
                 matches: [
-                    { id: 'm-7654321', sequence: '7654321', elb: '100000001', rawSimilarityScore: 99, finalMatchScore: 99, score: 99, scoreThreshold: 80, classification: 'Matched', sourceOccurrenceCount: 1, status: 'Confirmed', explanation: 'Confirmed.', evidence: {} },
-                    { id: 'm-7654322', sequence: '7654322', elb: '100000001', rawSimilarityScore: 91, finalMatchScore: 79.99, score: 79.99, scoreThreshold: 80, classification: 'Needs Review', sourceOccurrenceCount: 1, status: 'Needs Review', explanation: 'Duplicate candidate.', evidence: { date: 'matches', description: 'similar', descriptionSimilarity: 94, closingStation: 'matches', closingSign: 'matches' } },
-                    { id: 'm-7654323', sequence: '7654323', elb: '100000003', rawSimilarityScore: 88, finalMatchScore: 79.99, score: 79.99, scoreThreshold: 80, classification: 'Needs Review', sourceOccurrenceCount: 1, status: 'Needs Review', explanation: 'Manual review.', evidence: { date: 'matches', description: 'similar', descriptionSimilarity: 89, closingStation: 'matches', closingSign: 'matches' } },
-                    { id: 'm-7654324', sequence: '7654324', elb: '100000004', rawSimilarityScore: 65, finalMatchScore: 65, score: 65, scoreThreshold: 80, classification: 'Needs Review', sourceOccurrenceCount: 1, status: 'Needs Review', explanation: 'Low score manual review.', evidence: { date: 'matches', description: 'similar', descriptionSimilarity: 65 } },
+                    { id: 'm-7654321', sequence: '7654321', elb: '100000001', rawSimilarityScore: 99, finalMatchScore: 99, score: 99, scoreThreshold: 80, classification: 'Matched', sourceOccurrenceCount: 1, status: 'Confirmed', explanation: 'Confirmed.', evidence: {}, sourceOccurrence: selectedSource('7654321', '100000001') },
+                    { id: 'm-7654322', sequence: '7654322', elb: '100000001', rawSimilarityScore: 91, finalMatchScore: 79.99, score: 79.99, scoreThreshold: 80, classification: 'Needs Review', sourceOccurrenceCount: 1, status: 'Needs Review', explanation: 'Duplicate candidate.', evidence: { date: 'matches', description: 'similar', descriptionSimilarity: 94, closingStation: 'matches', closingSign: 'matches' }, sourceOccurrence: selectedSource('7654322', '100000001') },
+                    { id: 'm-7654323', sequence: '7654323', elb: '100000003', rawSimilarityScore: 88, finalMatchScore: 79.99, score: 79.99, scoreThreshold: 80, classification: 'Needs Review', sourceOccurrenceCount: 1, status: 'Needs Review', explanation: 'Manual review.', evidence: { date: 'matches', description: 'similar', descriptionSimilarity: 89, closingStation: 'matches', closingSign: 'matches' }, sourceOccurrence: selectedSource('7654323', '100000003', { aircraftRegistration: 'RP-C123', defectId: '0000003', closingDate: '2026-03-04', closingStation: 'ILO', state: 'CLOSED' }) },
+                    { id: 'm-7654324', sequence: '7654324', elb: '100000004', rawSimilarityScore: 65, finalMatchScore: 65, score: 65, scoreThreshold: 80, classification: 'Needs Review', sourceOccurrenceCount: 1, status: 'Needs Review', explanation: 'Low score manual review.', evidence: { date: 'matches', description: 'similar', descriptionSimilarity: 65 }, sourceOccurrence: selectedSource('7654324', '100000004', { aircraftRegistration: 'RP-C124', defectId: '0000004', closingDate: '2026-03-05', closingStation: 'MNL', state: 'CLOSED' }) },
                 ],
                 performance: { totalMs: 4 },
             }),
@@ -191,9 +208,20 @@ test('supports manual confirmation and rejection while blocking duplicate ELB as
     const downloadPromise = page.waitForEvent('download');
     await page.locator('#downloadCsvBtn').click();
     const download = await downloadPromise;
-    const csv = readFileSync(await download.path(), 'utf8');
-    expect(csv).toContain('="7654323",="100000003"');
-    expect(csv).toContain('="7654324",="100000004"');
+    const csv = readFileSync(await download.path(), 'utf8').replace(/^\uFEFF/, '');
+    expect(csv).toContain('7654323');
+    expect(csv).toContain('100000003');
+    expect(csv).toContain('RP-C123');
+    expect(csv).toContain('7654324');
+    expect(csv).toContain('100000004');
+    expect(csv).toContain('0000004');
+
+    await page.locator('#exportBtn').click();
+    const excelDownloadPromise = page.waitForEvent('download');
+    await page.locator('#downloadXlsxBtn').click();
+    const excelDownload = await excelDownloadPromise;
+    expect(excelDownload.suggestedFilename()).toBe('matched-work-order-pairs.xlsx');
+    expect(readFileSync(await excelDownload.path()).subarray(0, 2).toString()).toBe('PK');
 });
 
 test('uses backend classifications for result tabs, counters, sorting, details, and exports', async ({ page }) => {
@@ -205,8 +233,8 @@ test('uses backend classifications for result tabs, counters, sorting, details, 
             body: JSON.stringify({
                 ok: true,
                 matches: [
-                    { id: 'm-100', sequence: '7654321', elb: '100000001', rawSimilarityScore: 100, finalMatchScore: 100, score: 100, scoreThreshold: 80, classification: 'Matched', status: 'Confirmed', sourceOccurrenceCount: 1, evidence: {} },
-                    { id: 'm-80', sequence: '7654323', elb: '100000003', rawSimilarityScore: 80, finalMatchScore: 80, score: 80, scoreThreshold: 80, classification: 'Matched', status: 'Confirmed', sourceOccurrenceCount: 1, evidence: { conflictWarnings: ['Issue date difference exceeds window', 'Closing station differs'] } },
+                    { id: 'm-100', sequence: '7654321', elb: '100000001', rawSimilarityScore: 100, finalMatchScore: 100, score: 100, scoreThreshold: 80, classification: 'Matched', status: 'Confirmed', sourceOccurrenceCount: 1, evidence: {}, sourceOccurrence: selectedSource('7654321', '100000001') },
+                    { id: 'm-80', sequence: '7654323', elb: '100000003', rawSimilarityScore: 80, finalMatchScore: 80, score: 80, scoreThreshold: 80, classification: 'Matched', status: 'Confirmed', sourceOccurrenceCount: 1, evidence: { conflictWarnings: ['Issue date difference exceeds window', 'Closing station differs'] }, sourceOccurrence: selectedSource('7654323', '100000003') },
                     { id: 'm-conflict', sequence: '7654322', elb: '100000002', rawSimilarityScore: 99, finalMatchScore: 79.99, score: 79.99, scoreThreshold: 80, classification: 'Needs Review', status: 'Needs Review', sourceOccurrenceCount: 1, evidence: { conflictWarnings: ['Aircraft registration conflict'] } },
                     { id: 'm-79-99', sequence: '7000002', elb: '100000004', rawSimilarityScore: 79.99, finalMatchScore: 79.99, score: 79.99, scoreThreshold: 80, classification: 'Needs Review', status: 'Needs Review', sourceOccurrenceCount: 1, evidence: {} },
                     { id: 'm-76-1', sequence: '7000003', elb: '100000005', rawSimilarityScore: 76.1, finalMatchScore: 76.1, score: 76.1, scoreThreshold: 80, classification: 'Needs Review', status: 'Needs Review', sourceOccurrenceCount: 1, evidence: {} },

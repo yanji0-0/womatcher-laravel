@@ -1,7 +1,7 @@
-import { confirmedMatchesCsv, effectiveClassification, safeCsvFilename } from './export';
+import { confirmedMatchExportRows, confirmedMatchesCsv, effectiveClassification, safeCsvFilename, safeXlsxFilename } from './export';
 
 const state={file:null,preview:null,records:[],matches:[],reviewedMatches:new Set(),matchedSort:"sequence-asc",matching:false};
-const api={extract:document.body.dataset.extractUrl||"/api/extract",match:document.body.dataset.matchUrl||"/api/match"};
+const api={extract:document.body.dataset.extractUrl||"/api/extract",match:document.body.dataset.matchUrl||"/api/match",exportXlsx:document.body.dataset.exportXlsxUrl||"/api/matches/export/xlsx"};
 const csrfToken=document.querySelector('meta[name="csrf-token"]')?.content||"";
 const $=(s,r=document)=>r.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const iconFile=`<svg viewBox="0 0 24 24"><path d="M7 3h7l4 4v14H7zM14 3v5h5M10 13h5M10 17h5"/></svg>`;
@@ -87,7 +87,7 @@ function renderMatches(){
   $("#matchedEmpty").classList.toggle("is-visible",!matched.length);$("#reviewEmpty").classList.toggle("is-visible",!review.length);
   $("#matchedPanel .table-container").style.display=matched.length?"block":"none";$("#reviewPanel .table-container").style.display=review.length?"block":"none";updateCounts();
 }
-async function runMatching(){if(state.matching)return;if(!state.file||state.file.status==="Extraction failed"){toast("Matching unavailable","Upload a valid PDF or XLSX source file first.","error");return}state.matching=true;$("#rerunBtn").disabled=true;$("#loadingOverlay").classList.add("is-open");try{const fields=["woNumber","recordType","aircraftRegistration","defectId","state","header","text","issueDate","issueStation","closingDate","closingSign","closingStation","esignDoc","closedUsingDesktop","closedUsingAme","ata","sourcePage","sourceRow"];const records=state.records.map(record=>Object.fromEntries(fields.filter(field=>record[field]!==undefined).map(field=>[field,record[field]])));const response=await fetch(api.match,{method:"POST",headers:{"Content-Type":"application/json",Accept:"application/json","X-CSRF-TOKEN":csrfToken},body:JSON.stringify({records})});if(redirectToLoginIfSessionExpired(response))return;const result=await response.json();if(!response.ok||!result.ok)throw new Error(result.error||"Matching failed.");if(!Array.isArray(result.matches)||result.matches.some(match=>!["Matched","Needs Review"].includes(match.classification)))throw new Error("The matching response is missing authoritative classifications.");state.matches=result.matches;state.reviewedMatches.clear();renderMatches();$('[data-result-tab="matched"]').click();switchView("matches");const timing=result.performance?.totalMs?` in ${(result.performance.totalMs/1000).toFixed(2)}s`:"";toast("Matching complete",`${result.matches.length} records categorized for review${timing}.`)}catch(error){const message=error instanceof TypeError?"The Laravel API is unavailable. Start the application server and try again.":error.message;toast("Matching failed",message,"error")}finally{state.matching=false;$("#loadingOverlay").classList.remove("is-open");updateCounts()}}
+async function runMatching(){if(state.matching)return;if(!state.file||state.file.status==="Extraction failed"){toast("Matching unavailable","Upload a valid PDF or XLSX source file first.","error");return}state.matching=true;$("#rerunBtn").disabled=true;$("#loadingOverlay").classList.add("is-open");try{const fields=["woNumber","recordType","aircraftRegistration","defectId","state","header","text","issueDate","issueStation","closingDate","closingDateOriginal","closingSign","closingStation","esignDoc","closedUsingDesktop","closedUsingAme","ata","sourcePage","sourceRow"];const records=state.records.map(record=>Object.fromEntries(fields.filter(field=>record[field]!==undefined).map(field=>[field,record[field]])));const response=await fetch(api.match,{method:"POST",headers:{"Content-Type":"application/json",Accept:"application/json","X-CSRF-TOKEN":csrfToken},body:JSON.stringify({records})});if(redirectToLoginIfSessionExpired(response))return;const result=await response.json();if(!response.ok||!result.ok)throw new Error(result.error||"Matching failed.");if(!Array.isArray(result.matches)||result.matches.some(match=>!["Matched","Needs Review"].includes(match.classification)))throw new Error("The matching response is missing authoritative classifications.");state.matches=result.matches;state.reviewedMatches.clear();renderMatches();$('[data-result-tab="matched"]').click();switchView("matches");const timing=result.performance?.totalMs?` in ${(result.performance.totalMs/1000).toFixed(2)}s`:"";toast("Matching complete",`${result.matches.length} records categorized for review${timing}.`)}catch(error){const message=error instanceof TypeError?"The Laravel API is unavailable. Start the application server and try again.":error.message;toast("Matching failed",message,"error")}finally{state.matching=false;$("#loadingOverlay").classList.remove("is-open");updateCounts()}}
 function confirmMatch(id){const m=state.matches.find(x=>x.id===id);if(!m||!m.elb)return false;const duplicate=state.matches.find(x=>x.id!==id&&(effectiveClassification(x)==="Matched"||x.status==="Confirmed")&&x.elb===m.elb);if(duplicate){toast("Duplicate assignment",`${m.elb} is already assigned to ${duplicate.sequence}.`,"error");return false}m.status="Confirmed";m.classification="Matched";m.manuallyConfirmed=true;state.reviewedMatches.add(id);renderMatches();toast("Match confirmed","The work order has been moved to Matched.");return true}
 function openReview(id){
   const m=state.matches.find(x=>x.id===id);if(!m)return;
@@ -136,16 +136,31 @@ $("#newSessionBtn").onclick=()=>openConfirm("Start new session","Clear the uploa
 $("#rerunBtn").onclick=runMatching;
 $("#matchedSearch").oninput=renderMatches;$("#reviewSearch").oninput=renderMatches;$("#reviewStatusFilter").onchange=renderMatches;$("#reviewScoreSort").onchange=renderMatches;$("#matchedSort").onchange=renderMatches;$("#recordSearch").oninput=renderRecords;$("#recordTypeFilter").onchange=renderRecords;$("#recordSort").onchange=renderRecords;
 $$("[data-result-tab]").forEach(b=>b.onclick=()=>{$$("[data-result-tab]").forEach(x=>{x.classList.toggle("is-active",x===b);x.setAttribute("aria-selected",x===b)});$$("[data-result-panel]").forEach(x=>x.classList.toggle("is-active",x.dataset.resultPanel===b.dataset.resultTab))});
-$("#exportBtn").onclick=()=>{$("#exportCount").textContent=state.matches.filter(m=>effectiveClassification(m)==="Matched"&&m.sequence&&m.elb).length;$("#exportModal").classList.add("is-open")};function closeExport(){$("#exportModal").classList.remove("is-open")}$$("[data-close-export]").forEach(b=>b.onclick=closeExport);
-// Allow users to rename exports while keeping a safe CSV filename.
+$("#exportBtn").onclick=()=>{$("#exportCount").textContent=confirmedMatchExportRows(state.matches).length;$("#exportModal").classList.add("is-open")};function closeExport(){$("#exportModal").classList.remove("is-open")}$$("[data-close-export]").forEach(b=>b.onclick=closeExport);
+// Allow users to rename exports while keeping safe file extensions.
 $("#exportBtn").addEventListener("click",()=>requestAnimationFrame(()=>$("#exportFilename").focus()));
 $("#downloadCsvBtn").onclick=()=>{
-  const rows=state.matches.filter(m=>effectiveClassification(m)==="Matched"&&m.sequence&&m.elb);
+  const rows=confirmedMatchExportRows(state.matches);
   const csv=confirmedMatchesCsv(state.matches);
   const filename=safeCsvFilename($("#exportFilename").value);
   $("#exportFilename").value=filename;
   const blob=new Blob([csv],{type:"text/csv;charset=utf-8"}),url=URL.createObjectURL(blob),a=document.createElement("a");
   a.href=url;a.download=filename;a.click();URL.revokeObjectURL(url);closeExport();toast("Export ready",`${filename} was exported with ${rows.length} confirmed pair${rows.length===1?"":"s"}.`);
+};
+$("#downloadXlsxBtn").onclick=async()=>{
+  const rows=confirmedMatchExportRows(state.matches),button=$("#downloadXlsxBtn");
+  const filename=safeXlsxFilename($("#exportFilename").value);
+  $("#exportFilename").value=filename;
+  button.disabled=true;
+  try{
+    const response=await fetch(api.exportXlsx,{method:"POST",headers:{"Content-Type":"application/json",Accept:"application/json","X-CSRF-TOKEN":csrfToken},body:JSON.stringify({rows})});
+    if(redirectToLoginIfSessionExpired(response))return;
+    if(!response.ok){const result=await response.json();throw new Error(result.error||"The Excel export could not be created.")}
+    if(!(response.headers.get("content-type")||"").includes("spreadsheetml.sheet"))throw new Error("The server returned an invalid Excel export.");
+    const blob=await response.blob(),url=URL.createObjectURL(blob),anchor=document.createElement("a");
+    anchor.href=url;anchor.download=filename;anchor.click();URL.revokeObjectURL(url);closeExport();toast("Export ready",`${filename} was exported with ${rows.length} confirmed pair${rows.length===1?"":"s"}.`);
+  }catch(error){toast("Export failed",error instanceof TypeError?"The Laravel API is unavailable. Start the application server and try again.":error.message,"error")}
+  finally{button.disabled=false}
 };
 $("#themeToggle").onclick=()=>setTheme(document.documentElement.dataset.theme==="dark"?"light":"dark");setTheme(document.documentElement.dataset.theme);
 $("#togglePreviewBtn").onclick=()=>{const collapsed=$("#sourcePreview").classList.toggle("is-collapsed");$("#togglePreviewBtn").textContent=collapsed?"Show Preview":"Hide Preview";$("#togglePreviewBtn").setAttribute("aria-expanded",String(!collapsed))};
