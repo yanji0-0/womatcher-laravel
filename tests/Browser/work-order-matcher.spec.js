@@ -144,8 +144,12 @@ test('supports manual confirmation and rejection while blocking duplicate ELB as
     await duplicateRow.locator('[data-review]').click();
     await expect(page.locator('#drawerBody')).toContainText('ISSUE_DATE');
     await expect(page.locator('#drawerBody')).toContainText('CLOSING_DATE');
-    await expect(page.locator('#drawerBody')).toContainText('HEADER');
-    await expect(page.locator('#drawerBody')).toContainText('TEXT');
+    await expect(page.locator('#drawerBody')).toContainText('Description Comparison');
+    await expect(page.locator('#drawerBody')).toContainText('Sequence Description');
+    await expect(page.locator('#drawerBody')).toContainText('ELB WO Description');
+    await expect(page.locator('#drawerBody')).toContainText('Description Similarity');
+    await expect(page.locator('#drawerBody')).not.toContainText('HEADER similarity');
+    await expect(page.locator('#drawerBody')).not.toContainText('TEXT similarity');
     await page.locator('[data-confirm-review="m-7654322"]').click();
     await expect(page.locator('#toastRegion')).toContainText('Duplicate assignment');
     await page.locator('[data-reject-review="m-7654322"]').click();
