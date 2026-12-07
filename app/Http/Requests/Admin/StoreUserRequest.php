@@ -35,7 +35,14 @@ class StoreUserRequest extends FormRequest
     {
         return [
             'name' => ['required', 'string', 'max:255'],
-            'email' => ['required', 'string', 'email', 'max:255', 'unique:users,email'],
+            'email' => [
+                'required',
+                'string',
+                'email',
+                'max:255',
+                'ends_with:@womatcher.tpj',
+                'unique:users,email',
+            ],
             'password' => [
                 'required',
                 'string',
@@ -44,6 +51,18 @@ class StoreUserRequest extends FormRequest
             'password_confirmation' => ['required', 'same:password'],
             'role' => ['required', Rule::in([User::ROLE_ADMIN, User::ROLE_USER])],
             'is_active' => ['required', 'boolean'],
+        ];
+    }
+
+    /**
+     * Get custom validation messages for the request.
+     *
+     * @return array<string, string>
+     */
+    public function messages(): array
+    {
+        return [
+            'email.ends_with' => 'The email address must end with @womatcher.tpj.',
         ];
     }
 }

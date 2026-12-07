@@ -28,7 +28,7 @@ class AdminUserManagementTest extends TestCase
         $this->post(route('admin.users.store'), $this->validAccountAttributes())
             ->assertForbidden();
 
-        $this->assertDatabaseMissing('users', ['email' => 'new-user@example.test']);
+        $this->assertDatabaseMissing('users', ['email' => 'new-user@womatcher.tpj']);
     }
 
     public function test_admin_can_view_dashboard_and_registered_users(): void
@@ -74,11 +74,11 @@ class AdminUserManagementTest extends TestCase
         $response->assertRedirect(route('admin.users.index'));
         $this->assertDatabaseHas('users', [
             'name' => 'New User',
-            'email' => 'new-user@example.test',
+            'email' => 'new-user@womatcher.tpj',
             'role' => User::ROLE_USER,
             'is_active' => true,
         ]);
-        $user = User::query()->where('email', 'new-user@example.test')->firstOrFail();
+        $user = User::query()->where('email', 'new-user@womatcher.tpj')->firstOrFail();
         $this->assertTrue(Hash::check('Valid-Account-Password-123!', $user->getRawOriginal('password')));
     }
 
@@ -86,7 +86,7 @@ class AdminUserManagementTest extends TestCase
     {
         $admin = User::factory()->admin()->create();
         $user = User::factory()->create([
-            'email' => 'person@example.test',
+            'email' => 'person@womatcher.tpj',
             'password' => 'Existing-Password-123!',
         ]);
         $originalPassword = $user->getRawOriginal('password');
@@ -113,12 +113,12 @@ class AdminUserManagementTest extends TestCase
     public function test_duplicate_email_and_weak_password_are_rejected(): void
     {
         $admin = User::factory()->admin()->create();
-        User::factory()->create(['email' => 'taken@example.test']);
+        User::factory()->create(['email' => 'taken@womatcher.tpj']);
         $this->actingAs($admin);
 
         $this->post(route('admin.users.store'), array_merge(
             $this->validAccountAttributes(),
-            ['email' => 'TAKEN@example.test'],
+            ['email' => 'TAKEN@womatcher.tpj'],
         ))
             ->assertSessionHasErrors('email');
 
@@ -129,10 +129,45 @@ class AdminUserManagementTest extends TestCase
             ->assertSessionHasErrors('password');
     }
 
+    public function test_emails_must_end_with_womatcher_tpj_when_creating_or_updating_accounts(): void
+    {
+        $admin = User::factory()->admin()->create(['email' => 'admin@womatcher.tpj']);
+        $user = User::factory()->create(['email' => 'person@womatcher.tpj']);
+        $this->actingAs($admin);
+
+        foreach (['user@example.test', 'user@womatcher.tpj.com', 'user@sub.womatcher.tpj'] as $invalidEmail) {
+            $this->post(route('admin.users.store'), array_merge(
+                $this->validAccountAttributes(),
+                ['email' => $invalidEmail],
+            ))
+                ->assertSessionHasErrors('email');
+
+            $this->assertDatabaseMissing('users', ['email' => $invalidEmail]);
+
+            $this->put(route('admin.users.update', $user), [
+                'name' => $user->name,
+                'email' => $invalidEmail,
+                'password' => '',
+                'password_confirmation' => '',
+                'role' => $user->role,
+                'is_active' => '1',
+            ])
+                ->assertSessionHasErrors('email');
+        }
+
+        $this->post(route('admin.users.store'), array_merge(
+            $this->validAccountAttributes(),
+            ['email' => 'Upper.Case@Womatcher.TPJ'],
+        ))
+            ->assertRedirect(route('admin.users.index'));
+
+        $this->assertDatabaseHas('users', ['email' => 'upper.case@womatcher.tpj']);
+    }
+
     #[DataProvider('lastActiveAdminChanges')]
     public function test_last_active_admin_cannot_be_demoted_or_deactivated(string $role, string $isActive): void
     {
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->admin()->create(['email' => 'admin@womatcher.tpj']);
         $this->actingAs($admin);
 
         $this->put(route('admin.users.update', $admin), [
@@ -154,7 +189,7 @@ class AdminUserManagementTest extends TestCase
 
     public function test_active_admin_can_be_deactivated_if_another_active_admin_remains(): void
     {
-        $firstAdmin = User::factory()->admin()->create();
+        $firstAdmin = User::factory()->admin()->create(['email' => 'first-admin@womatcher.tpj']);
         User::factory()->admin()->create();
         $this->actingAs($firstAdmin);
 
@@ -177,7 +212,7 @@ class AdminUserManagementTest extends TestCase
 
     public function test_admin_is_logged_out_after_deactivating_their_own_account(): void
     {
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->admin()->create(['email' => 'self-deactivate@womatcher.tpj']);
         User::factory()->admin()->create();
         $this->actingAs($admin);
 
@@ -196,7 +231,7 @@ class AdminUserManagementTest extends TestCase
 
     public function test_admin_is_returned_to_matcher_after_demoting_their_own_active_account(): void
     {
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->admin()->create(['email' => 'self-demote@womatcher.tpj']);
         User::factory()->admin()->create();
         $this->actingAs($admin);
 
@@ -229,7 +264,7 @@ class AdminUserManagementTest extends TestCase
     {
         return [
             'name' => 'New User',
-            'email' => 'new-user@example.test',
+            'email' => 'new-user@womatcher.tpj',
             'password' => 'Valid-Account-Password-123!',
             'password_confirmation' => 'Valid-Account-Password-123!',
             'role' => User::ROLE_USER,

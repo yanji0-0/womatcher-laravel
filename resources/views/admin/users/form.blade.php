@@ -43,6 +43,7 @@
             <div class="auth-field">
                 <label for="email">Email address</label>
                 <input id="email" name="email" type="email" value="{{ old('email', $user->email ?? '') }}" maxlength="255" autocomplete="email" required>
+                <small class="admin-hint">Must end with @womatcher.tpj.</small>
                 @error('email')<p class="auth-error">{{ $message }}</p>@enderror
             </div>
             <div class="auth-field">
