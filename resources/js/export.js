@@ -1,5 +1,5 @@
 export function confirmedMatchesCsv(matches) {
-    const rows = matches.filter((match) => match.status === 'Confirmed' && match.sequence && match.elb);
+    const rows = matches.filter((match) => match.classification === 'Matched' && match.status === 'Confirmed' && match.sequence && match.elb);
 
     return [
         '7-digit Sequence No.,9-digit ELB WO',

@@ -128,9 +128,9 @@ test('supports manual confirmation and rejection while blocking duplicate ELB as
             body: JSON.stringify({
                 ok: true,
                 matches: [
-                    { id: 'm-7654321', sequence: '7654321', elb: '100000001', score: 99, status: 'Confirmed', explanation: 'Confirmed.', evidence: {} },
-                    { id: 'm-7654322', sequence: '7654322', elb: '100000001', score: 91, status: 'Needs Review', explanation: 'Duplicate candidate.', evidence: { date: 'matches', description: 'similar', descriptionSimilarity: 94, closingStation: 'matches', closingSign: 'matches' } },
-                    { id: 'm-7654323', sequence: '7654323', elb: '100000003', score: 88, status: 'Needs Review', explanation: 'Manual review.', evidence: { date: 'matches', description: 'similar', descriptionSimilarity: 89, closingStation: 'matches', closingSign: 'matches' } },
+                    { id: 'm-7654321', sequence: '7654321', elb: '100000001', rawSimilarityScore: 99, finalMatchScore: 99, score: 99, scoreThreshold: 80, classification: 'Matched', sourceOccurrenceCount: 1, status: 'Confirmed', explanation: 'Confirmed.', evidence: {} },
+                    { id: 'm-7654322', sequence: '7654322', elb: '100000001', rawSimilarityScore: 91, finalMatchScore: 79.99, score: 79.99, scoreThreshold: 80, classification: 'Needs Review', sourceOccurrenceCount: 1, status: 'Needs Review', explanation: 'Duplicate candidate.', evidence: { date: 'matches', description: 'similar', descriptionSimilarity: 94, closingStation: 'matches', closingSign: 'matches' } },
+                    { id: 'm-7654323', sequence: '7654323', elb: '100000003', rawSimilarityScore: 88, finalMatchScore: 79.99, score: 79.99, scoreThreshold: 80, classification: 'Needs Review', sourceOccurrenceCount: 1, status: 'Needs Review', explanation: 'Manual review.', evidence: { date: 'matches', description: 'similar', descriptionSimilarity: 89, closingStation: 'matches', closingSign: 'matches' } },
                 ],
                 performance: { totalMs: 4 },
             }),
@@ -153,8 +153,97 @@ test('supports manual confirmation and rejection while blocking duplicate ELB as
     const confirmRow = page.locator('#reviewBody tr').filter({ hasText: '7654323' });
     await confirmRow.locator('[data-review]').click();
     await page.locator('[data-confirm-review="m-7654323"]').click();
+    await expect(page.locator('#matchedCount')).toHaveText('1');
+    await expect(page.locator('#reviewCount')).toHaveText('2');
+    await expect(page.locator('#reviewBody')).toContainText('Reviewer confirmed; score classification unchanged');
+});
+
+test('uses backend classifications for result tabs, counters, sorting, details, and exports', async ({ page }) => {
+    await signIn(page);
+    await upload(page, fixtures.xlsx);
+    await page.route('**/api/match', async (route) => {
+        await route.fulfill({
+            contentType: 'application/json',
+            body: JSON.stringify({
+                ok: true,
+                matches: [
+                    { id: 'm-100', sequence: '7654321', elb: '100000001', rawSimilarityScore: 100, finalMatchScore: 100, score: 100, scoreThreshold: 80, classification: 'Matched', status: 'Confirmed', sourceOccurrenceCount: 1, evidence: {} },
+                    { id: 'm-80', sequence: '7654323', elb: '100000003', rawSimilarityScore: 80, finalMatchScore: 80, score: 80, scoreThreshold: 80, classification: 'Matched', status: 'Confirmed', sourceOccurrenceCount: 1, evidence: {} },
+                    { id: 'm-conflict', sequence: '7654322', elb: '100000002', rawSimilarityScore: 99, finalMatchScore: 79.99, score: 79.99, scoreThreshold: 80, classification: 'Needs Review', status: 'Needs Review', sourceOccurrenceCount: 1, evidence: { conflictWarnings: ['Aircraft registration conflict'] } },
+                    { id: 'm-79-99', sequence: '7000002', elb: '100000004', rawSimilarityScore: 79.99, finalMatchScore: 79.99, score: 79.99, scoreThreshold: 80, classification: 'Needs Review', status: 'Needs Review', sourceOccurrenceCount: 1, evidence: {} },
+                    { id: 'm-76-1', sequence: '7000003', elb: '100000005', rawSimilarityScore: 76.1, finalMatchScore: 76.1, score: 76.1, scoreThreshold: 80, classification: 'Needs Review', status: 'Needs Review', sourceOccurrenceCount: 1, evidence: {} },
+                    { id: 'm-79-999999', sequence: '7000005', elb: '100000006', rawSimilarityScore: 79.999999999, finalMatchScore: 79.999999999, score: 79.999999999, scoreThreshold: 80, classification: 'Needs Review', status: 'Needs Review', sourceOccurrenceCount: 1, evidence: {} },
+                    { id: 'm-missing', sequence: '7000004', elb: null, rawSimilarityScore: null, finalMatchScore: null, score: null, scoreThreshold: 80, classification: 'Needs Review', status: 'Unmatched', sourceOccurrenceCount: 1, evidence: {} },
+                    {
+                        id: 'm-duplicate',
+                        sequence: '7000001',
+                        elb: '100000007',
+                        rawSimilarityScore: 82,
+                        finalMatchScore: 79.99,
+                        score: 79.99,
+                        scoreThreshold: 80,
+                        classification: 'Needs Review',
+                        status: 'Needs Review',
+                        sourceOccurrenceCount: 2,
+                        evidence: { conflictWarnings: ['Duplicate Sequence number makes the candidate ambiguous'] },
+                        sourceOccurrences: [
+                            { source: { sequence: { identifier: '7000001', recordIndex: 0, page: 1, row: 4 }, elb: { identifier: '100000007', recordIndex: 1, page: 1, row: 5 } }, classification: 'Needs Review', status: 'Needs Review', rawSimilarityScore: 82, finalMatchScore: 79.99, evidence: { conflictWarnings: ['Duplicate Sequence number makes the candidate ambiguous'] } },
+                            { source: { sequence: { identifier: '7000001', recordIndex: 2, page: 2, row: 7 }, elb: { identifier: '100000007', recordIndex: 1, page: 1, row: 5 } }, classification: 'Needs Review', status: 'Unmatched', rawSimilarityScore: 81, finalMatchScore: 79.99, evidence: { conflictWarnings: ['Duplicate Sequence number makes the candidate ambiguous'] } },
+                        ],
+                    },
+                ],
+                performance: { totalMs: 4 },
+            }),
+        });
+    });
+
+    await page.locator('#rerunBtn').click();
     await expect(page.locator('#matchedCount')).toHaveText('2');
-    await expect(page.locator('#reviewCount')).toHaveText('1');
+    await expect(page.locator('#reviewCount')).toHaveText('6');
+    await expect(page.locator('#matchedBody tr')).toHaveCount(2);
+    await expect(page.locator('#reviewBody tr')).toHaveCount(6);
+
+    await page.locator('#matchedSort').selectOption('score-asc');
+    await expect(page.locator('#matchedBody tr').first()).toContainText('7654323');
+    await page.locator('#matchedSort').selectOption('sequence-desc');
+    await expect(page.locator('#matchedBody tr').first()).toContainText('7654323');
+
+    await page.locator('#matchedSearch').fill('7654321');
+    await expect(page.locator('#matchedBody tr')).toHaveCount(1);
+    await page.locator('#matchedSearch').fill('100000001');
+    await expect(page.locator('#matchedBody tr')).toHaveCount(1);
+    await page.locator('#matchedSearch').fill('');
+    await page.locator('[data-result-tab="review"]').click();
+    await page.locator('#reviewScoreSort').selectOption('score-desc');
+    await expect(page.locator('#reviewBody tr').first()).toContainText('7000005');
+    await expect(page.locator('#reviewBody tr').first()).toContainText('79.99%');
+    await page.locator('#reviewBody [data-review]').first().click();
+    await expect(page.locator('#drawerBody')).toContainText('Final match score: 79.99%');
+    await page.locator('#reviewDrawer .drawer-header button[data-close-drawer]').click();
+    await page.locator('#reviewSearch').fill('100000005');
+    await expect(page.locator('#reviewBody tr')).toHaveCount(1);
+    await page.locator('#reviewSearch').fill('7000001');
+    await expect(page.locator('#reviewBody tr')).toHaveCount(1);
+    await expect(page.locator('#reviewBody')).toContainText('2 source occurrences');
+    await page.locator('#reviewBody [data-review]').click();
+    await expect(page.locator('#drawerBody')).toContainText('Original source occurrences (2)');
+    await expect(page.locator('#drawerBody')).toContainText('Page 2 · Row 7');
+    await expect(page.locator('#drawerBody')).toContainText('Unmatched · Needs Review');
+    await page.locator('#reviewDrawer .drawer-header button[data-close-drawer]').click();
+
+    await page.locator('#reviewSearch').fill('7654322');
+    await page.locator('#reviewBody [data-review]').click();
+    await expect(page.locator('#drawerBody')).toContainText('Raw similarity score: 99%');
+    await expect(page.locator('#drawerBody')).toContainText('Final match score: 79.99%');
+    await expect(page.locator('#drawerBody')).toContainText('Aircraft registration conflict');
+    await page.locator('#reviewDrawer .drawer-header button[data-close-drawer]').click();
+
+    await page.locator('#exportBtn').click();
+    await expect(page.locator('#exportCount')).toHaveText('2');
+    const downloadPromise = page.waitForEvent('download');
+    await page.locator('#downloadCsvBtn').click();
+    const download = await downloadPromise;
+    expect(readFileSync(await download.path(), 'utf8').trim().split(/\r?\n/)).toHaveLength(3);
 });
 
 test('shows reference validation separately from matching evidence', async ({ page }) => {
@@ -183,7 +272,12 @@ test('shows reference validation separately from matching evidence', async ({ pa
                         id: 'm-7654321',
                         sequence: '7654321',
                         elb: '100000001',
+                        rawSimilarityScore: 60,
+                        finalMatchScore: 60,
                         score: 60,
+                        scoreThreshold: 80,
+                        classification: 'Needs Review',
+                        sourceOccurrenceCount: 1,
                         status: 'Needs Review',
                         explanation: 'Manual review required.',
                         evidence: { closingStation: 'matches', closingSign: 'differs' },

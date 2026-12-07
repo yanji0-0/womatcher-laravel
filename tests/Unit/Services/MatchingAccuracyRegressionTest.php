@@ -57,6 +57,8 @@ class MatchingAccuracyRegressionTest extends TestCase
 
         $this->assertCount(0, array_filter($matches, fn (array $match): bool => $match['status'] === 'Confirmed'));
         $this->assertContains('Needs Review', array_column($matches, 'status'));
+        $this->assertSame(['Needs Review'], array_values(array_unique(array_column($matches, 'classification'))));
+        $this->assertLessThan(80, max(array_column($matches, 'finalMatchScore')));
     }
 
     public function test_multiple_competing_candidates_remain_uncertain(): void
@@ -70,6 +72,8 @@ class MatchingAccuracyRegressionTest extends TestCase
         $match = (new MatchingService)->matchRecords($records)[0];
 
         $this->assertSame('Needs Review', $match['status']);
+        $this->assertSame('Needs Review', $match['classification']);
+        $this->assertLessThan(80, $match['finalMatchScore']);
         $this->assertContains('Multiple candidates satisfy mandatory fields', $match['evidence']['mandatoryFailures']);
     }
 
@@ -147,7 +151,11 @@ class MatchingAccuracyRegressionTest extends TestCase
         ])[0];
 
         $this->assertSame('Needs Review', $match['status']);
+        $this->assertSame('Needs Review', $match['classification']);
+        $this->assertSame(99.0, $match['rawSimilarityScore']);
+        $this->assertSame(79.99, $match['finalMatchScore']);
         $this->assertContains('Aircraft registration conflict', $match['evidence']['mandatoryFailures']);
+        $this->assertContains('Aircraft registration conflict', $match['evidence']['conflictWarnings']);
     }
 
     public function test_conflicting_technical_references_block_direct_reference_auto_confirmation(): void
@@ -158,6 +166,8 @@ class MatchingAccuracyRegressionTest extends TestCase
         ])[0];
 
         $this->assertSame('Needs Review', $match['status']);
+        $this->assertSame('Needs Review', $match['classification']);
+        $this->assertLessThan(80, $match['finalMatchScore']);
         $this->assertContains('Conflicting technical references', $match['evidence']['mandatoryFailures']);
     }
 

@@ -127,18 +127,23 @@
         <button class="result-tab" role="tab" aria-selected="false" data-result-tab="review">Needs Review <span id="reviewCount">0</span></button>
       </div>
       <section class="result-panel is-active" id="matchedPanel" data-result-panel="matched">
-        <div class="result-heading"><div><h2>Matched</h2><p>Confirmed matching pairs only.</p></div><strong id="matchedTotal">0 pairs</strong></div>
+        <div class="result-heading"><div><h2>Matched</h2><p>Unique, eligible Sequence-to-ELB pairs scoring at least {{ number_format(\App\Services\MatchClassificationService::SCORE_THRESHOLD, 2) }}% (maximum 100%).</p></div><strong id="matchedTotal">0 pairs</strong></div>
         <div class="table-toolbar matches-toolbar">
-          <label class="search-field"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg><input id="matchedSearch" type="search" placeholder="Search identifiers"></label>
-          <button class="btn btn-secondary" id="matchedSortBtn" data-sort="asc">Sequence No. <span aria-hidden="true">↑</span></button>
+          <label class="search-field"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg><input id="matchedSearch" type="search" placeholder="Search Sequence or ELB WO"></label>
+          <select id="matchedSort" class="select-control" aria-label="Sort matched results">
+            <option value="sequence-asc">Sequence No.: ascending</option>
+            <option value="sequence-desc">Sequence No.: descending</option>
+            <option value="score-asc">Match Score: ascending</option>
+            <option value="score-desc">Match Score: descending</option>
+          </select>
         </div>
-        <div class="table-container"><table class="match-table"><thead><tr><th><button class="sort-button" id="matchedSequenceSort">7-digit Sequence No. <span aria-hidden="true">↕</span></button></th><th>9-digit ELB WO</th><th>Match Score</th><th>Action</th></tr></thead><tbody id="matchedBody"></tbody></table></div>
-        <div class="empty-state" id="matchedEmpty"><div class="empty-icon"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12 2.5 2.5L16 9"/></svg></div><h3>No matched pairs</h3><p>Confirmed matches will appear here after review.</p></div>
+        <div class="table-container"><table class="match-table"><thead><tr><th>7-digit Sequence No.</th><th>9-digit ELB WO</th><th>Final Match Score</th><th>Action</th></tr></thead><tbody id="matchedBody"></tbody></table></div>
+        <div class="empty-state" id="matchedEmpty"><div class="empty-icon"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12 2.5 2.5L16 9"/></svg></div><h3>No matched pairs</h3><p>Eligible pairs scoring at least 80% will appear here.</p></div>
       </section>
       <section class="result-panel" id="reviewPanel" data-result-panel="review">
-        <div class="result-heading"><div><h2>Needs Review</h2><p>Uncertain, conflicting, and unmatched records.</p></div><strong id="reviewTotal">0 records</strong></div>
+        <div class="result-heading"><div><h2>Needs Review</h2><p>Pairs below the threshold, missing a valid score or ELB candidate, or blocked by unresolved matching conflicts.</p></div><strong id="reviewTotal">0 records</strong></div>
         <div class="table-toolbar matches-toolbar">
-          <label class="search-field"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg><input id="reviewSearch" type="search" placeholder="Search identifiers"></label>
+          <label class="search-field"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg><input id="reviewSearch" type="search" placeholder="Search Sequence or ELB WO"></label>
           <select id="reviewStatusFilter" class="select-control" aria-label="Filter review records by status">
             <option value="all">All review records</option>
             <option value="review">Needs Review</option>
@@ -185,7 +190,7 @@
 
   <div class="modal" id="confirmModal" aria-hidden="true"><div class="modal-backdrop" data-close-modal></div><div class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="modalTitle"><div class="modal-icon"><svg viewBox="0 0 24 24"><path d="M12 9v4M12 17h.01"/><circle cx="12" cy="12" r="9"/></svg></div><h2 id="modalTitle">Confirm action</h2><p id="modalMessage"></p><div class="modal-actions"><button class="btn btn-secondary" data-close-modal>Cancel</button><button class="btn btn-danger" id="modalConfirmBtn">Confirm</button></div></div></div>
 
-  <div class="modal" id="exportModal" aria-hidden="true"><div class="modal-backdrop" data-close-export></div><div class="modal-panel export-modal" role="dialog" aria-modal="true" aria-labelledby="exportTitle"><header class="modal-header"><div><p class="eyebrow">Excel Export</p><h2 id="exportTitle">Export confirmed matches</h2></div><button class="icon-btn" data-close-export aria-label="Close export"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></header><div class="export-summary"><div><span>Confirmed matches</span><strong id="exportCount">0</strong></div><div><label for="exportFilename">Export filename</label><input class="export-filename-input" id="exportFilename" type="text" value="confirmed-work-order-matches.csv" maxlength="120" spellcheck="false" aria-describedby="exportFilenameHint"></div><div><span>Format</span><strong>Excel-compatible CSV</strong></div></div><p class="export-note" id="exportFilenameHint">Rename the file if needed. The .csv extension is added automatically.</p><div class="modal-actions"><button class="btn btn-secondary" data-close-export>Cancel</button><button class="btn btn-primary" id="downloadCsvBtn"><svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>Export Excel</button></div></div></div>
+  <div class="modal" id="exportModal" aria-hidden="true"><div class="modal-backdrop" data-close-export></div><div class="modal-panel export-modal" role="dialog" aria-modal="true" aria-labelledby="exportTitle"><header class="modal-header"><div><p class="eyebrow">Excel Export</p><h2 id="exportTitle">Export matched pairs</h2></div><button class="icon-btn" data-close-export aria-label="Close export"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></header><div class="export-summary"><div><span>Matched pairs</span><strong id="exportCount">0</strong></div><div><label for="exportFilename">Export filename</label><input class="export-filename-input" id="exportFilename" type="text" value="matched-work-order-pairs.csv" maxlength="120" spellcheck="false" aria-describedby="exportFilenameHint"></div><div><span>Format</span><strong>Excel-compatible CSV</strong></div></div><p class="export-note" id="exportFilenameHint">Rename the file if needed. The .csv extension is added automatically.</p><div class="modal-actions"><button class="btn btn-secondary" data-close-export>Cancel</button><button class="btn btn-primary" id="downloadCsvBtn"><svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5-5 5 5M5 21h14"/></svg>Export Excel</button></div></div></div>
 
   <div class="toast-region" id="toastRegion" aria-live="polite"></div>
   <div class="loading-overlay" id="loadingOverlay" aria-hidden="true"><div class="loading-content"><span class="spinner"></span><strong>Matching work orders...</strong><span>Comparing dates, references, and descriptions.</span></div></div>

@@ -25,7 +25,12 @@ class MatchingService
     /** @var array<string, array<string, true>> */
     private array $descriptionTokenCache = [];
 
-    public function __construct(private ?WorkOrderReferenceService $referenceData = null) {}
+    private MatchClassificationService $classificationService;
+
+    public function __construct(private ?WorkOrderReferenceService $referenceData = null)
+    {
+        $this->classificationService = new MatchClassificationService;
+    }
 
     /** @param array<int, array<string, mixed>> $records */
     public function matchRecords(array $records): array
@@ -252,13 +257,16 @@ class MatchingService
             }
 
             if ($best === null) {
+                $decision = $this->classificationService->classify(null, false, false);
                 $matches[] = $this->makeMatch(
-                    'm-'.$sequence['identifier'],
+                    'm-sequence-'.$sequence['identifier'].'-'.$sequence['_index'],
                     $sequence['identifier'],
                     null,
-                    0,
+                    $decision,
                     'Unmatched',
-                    'No plausible ELB WO candidate was found.'
+                    'No plausible ELB WO candidate was found.',
+                    [],
+                    $this->sourceOccurrence($sequence, null)
                 );
 
                 continue;
@@ -273,23 +281,6 @@ class MatchingService
                 $best['descriptionEvidence']
             );
 
-            if (count($passing) === 1 && (! $analysis['candidateLimitMayHideAlternatives'] || $analysis['directReferenceFound'])) {
-                $selected = $passing[0];
-                $matches[] = $this->makeMatch(
-                    'm-'.$sequence['identifier'],
-                    $sequence['identifier'],
-                    $selected['elb'],
-                    $selected['score'],
-                    'Confirmed',
-                    $selected['directReference']
-                        ? 'A unique direct Sequence reference was found with no aircraft or technical-reference conflict.'
-                        : 'Description similarity and independent supporting evidence establish a unique one-to-one candidate.',
-                    $evidence
-                );
-
-                continue;
-            }
-
             $failures = $best['failures'];
             if (count($passing) > 1) {
                 $failures[] = 'Multiple candidates satisfy mandatory fields';
@@ -298,41 +289,75 @@ class MatchingService
                 $failures[] = 'The bounded candidate search found additional competitive candidates';
             }
             $failures = array_values(array_unique($failures));
+            $hasBlockingConflict = $failures !== [] || count($passing) !== 1 || $analysis['candidateLimitMayHideAlternatives'];
+            $decision = $this->classificationService->classify($best['score'], true, $hasBlockingConflict);
+            $evidence['mandatoryFailures'] = $failures;
+            $evidence['conflictWarnings'] = $this->conflictWarnings($evidence, $failures);
+            $classificationReasons = $failures;
+            if ($decision['finalMatchScore'] !== null && $decision['finalMatchScore'] < $decision['scoreThreshold']) {
+                $classificationReasons[] = 'Final match score is below the fixed threshold';
+            }
+            if ($classificationReasons !== []) {
+                $evidence['classificationReasons'] = array_values(array_unique($classificationReasons));
+            }
+
+            if ($decision['classification'] === 'Matched') {
+                $selected = $best;
+                $matches[] = $this->makeMatch(
+                    'm-sequence-'.$sequence['identifier'].'-'.$sequence['_index'],
+                    $sequence['identifier'],
+                    $selected['elb'],
+                    $decision,
+                    'Confirmed',
+                    $selected['directReference']
+                        ? 'A unique direct Sequence reference was found with no aircraft or technical-reference conflict.'
+                        : 'Description similarity and independent supporting evidence establish a unique one-to-one candidate.',
+                    $evidence,
+                    $this->sourceOccurrence($sequence, $elbs[$selected['elbIndex']])
+                );
+
+                continue;
+            }
+
             $isPlausible = $best['directReference']
                 || $best['descriptionEvidence']['descriptionSimilarity'] >= $descriptionThreshold;
             $status = $isPlausible ? 'Needs Review' : 'Unmatched';
             $prefix = $best['directReference']
                 ? 'Direct Sequence reference detected, but automatic confirmation was blocked'
                 : 'Candidate needs review';
-            $explanation = $prefix.($failures === [] ? ' because competing evidence remains.' : ' because '.mb_strtolower(implode('; ', $failures), 'UTF-8').'.');
-            $evidence['mandatoryFailures'] = $failures;
+            $explanation = $prefix.($classificationReasons === [] ? ' because competing evidence remains.' : ' because '.mb_strtolower(implode('; ', $classificationReasons), 'UTF-8').'.');
             $matches[] = $this->makeMatch(
-                'm-'.$sequence['identifier'],
+                'm-sequence-'.$sequence['identifier'].'-'.$sequence['_index'],
                 $sequence['identifier'],
                 $best['elb'],
-                $best['score'],
+                $decision,
                 $status,
                 $explanation,
-                $evidence
+                $evidence,
+                $this->sourceOccurrence($sequence, $elbs[$best['elbIndex']])
             );
         }
 
         foreach ($elbs as $elb) {
             if (! isset($referencedElbIndexes[$elb['_index']])) {
+                $decision = $this->classificationService->classify(null, false, false);
                 $matches[] = $this->makeMatch(
-                    'm-elb-'.$elb['identifier'],
+                    'm-elb-'.$elb['identifier'].'-'.$elb['_index'],
                     null,
                     $elb['identifier'],
-                    0,
+                    $decision,
                     'Unmatched',
-                    'ELB WO has no confident Sequence candidate.'
+                    'ELB WO has no confident Sequence candidate.',
+                    [],
+                    $this->sourceOccurrence(null, $elb)
                 );
             }
         }
 
+        $matches = $this->coalesceDuplicateResults($matches);
         $blockedReasons = [];
         foreach ($matches as $match) {
-            if ($match['status'] === 'Confirmed') {
+            if ($match['classification'] === 'Matched') {
                 continue;
             }
             foreach (array_unique($match['evidence']['mandatoryFailures'] ?? []) as $failure) {
@@ -352,8 +377,8 @@ class MatchingService
             'candidatePairs' => $candidatePairs,
             'shortlistedPairs' => $shortlistedPairs,
             'fuzzyComparisons' => $fuzzyComparisons,
-            'confirmedCount' => count(array_filter($matches, static fn (array $match): bool => $match['status'] === 'Confirmed')),
-            'reviewQueueCount' => count(array_filter($matches, static fn (array $match): bool => $match['status'] !== 'Confirmed')),
+            'confirmedCount' => count(array_filter($matches, static fn (array $match): bool => $match['classification'] === 'Matched')),
+            'reviewQueueCount' => count(array_filter($matches, static fn (array $match): bool => $match['classification'] !== 'Matched')),
             'blockedReasons' => $blockedReasons,
             'peakMemoryBytes' => memory_get_peak_usage(true),
         ]];
@@ -840,8 +865,146 @@ class MatchingService
         return $references;
     }
 
-    private function makeMatch(string $id, ?string $sequence, ?string $elb, float $score, string $status, string $explanation, array $evidence = []): array
+    private function conflictWarnings(array $evidence, array $mandatoryFailures): array
     {
-        return compact('id', 'sequence', 'elb', 'score', 'status', 'explanation', 'evidence');
+        $warnings = array_values(array_filter(
+            $mandatoryFailures,
+            static fn (string $failure): bool => preg_match('/conflict|duplicate|multiple|competes|different Sequence|competitive candidates/i', $failure) === 1
+        ));
+        foreach ([
+            'issueDate' => 'Issue date differs',
+            'closingDate' => 'Closing date differs',
+            'aircraft' => 'Aircraft registration differs',
+            'issueStation' => 'Issue station differs',
+            'closingStation' => 'Closing station differs',
+            'closingSign' => 'Closing sign differs',
+        ] as $field => $warning) {
+            if (($evidence[$field] ?? null) === 'differs') {
+                $warnings[] = $warning;
+            }
+        }
+        if (($evidence['conflictingTechnicalReferences'] ?? []) !== []) {
+            $warnings[] = 'Conflicting technical references';
+        }
+
+        return array_values(array_unique($warnings));
+    }
+
+    private function sourceOccurrence(?array $sequence, ?array $elb): array
+    {
+        $source = static fn (?array $record): ?array => $record === null ? null : [
+            'identifier' => $record['identifier'],
+            'recordIndex' => $record['_index'],
+            'page' => $record['sourcePage'],
+            'row' => $record['sourceRow'],
+        ];
+
+        return [
+            'sequence' => $source($sequence),
+            'elb' => $source($elb),
+        ];
+    }
+
+    /** @param array<int, array<string, mixed>> $matches @return array<int, array<string, mixed>> */
+    private function coalesceDuplicateResults(array $matches): array
+    {
+        $grouped = [];
+        foreach ($matches as $match) {
+            $key = json_encode([
+                $match['sequence'],
+                $match['elb'],
+            ], JSON_THROW_ON_ERROR);
+            if (! isset($grouped[$key])) {
+                $match['sourceOccurrenceCount'] = 1;
+                $grouped[$key] = $match;
+
+                continue;
+            }
+
+            $existing = &$grouped[$key];
+            if (! isset($existing['sourceOccurrences'])) {
+                $existing['sourceOccurrences'] = [$this->matchOccurrence($existing)];
+            }
+            $existing['sourceOccurrences'][] = $this->matchOccurrence($match);
+            $existing['sourceOccurrenceCount']++;
+            $existing['rawSimilarityScore'] = $this->lowestScore($existing['rawSimilarityScore'], $match['rawSimilarityScore']);
+            $existing['finalMatchScore'] = $this->lowestScore($existing['finalMatchScore'], $match['finalMatchScore']);
+            $classificationDisagrees = $existing['classification'] !== $match['classification'];
+            $statusDisagrees = $existing['status'] !== $match['status'];
+            if ($classificationDisagrees || $statusDisagrees) {
+                $existing['classification'] = 'Needs Review';
+                $existing['status'] = 'Needs Review';
+                $existing['explanation'] = 'Duplicate source occurrences disagree; the combined result remains in review.';
+            }
+            if (
+                $existing['classification'] === 'Needs Review'
+                && $existing['finalMatchScore'] !== null
+                && $existing['finalMatchScore'] >= MatchClassificationService::SCORE_THRESHOLD
+            ) {
+                $existing['finalMatchScore'] = MatchClassificationService::SCORE_THRESHOLD - 0.01;
+            }
+            $existing['score'] = $existing['finalMatchScore'];
+            foreach (['mandatoryFailures', 'conflictWarnings', 'classificationReasons'] as $field) {
+                $existing['evidence'][$field] = array_values(array_unique(array_merge(
+                    $existing['evidence'][$field] ?? [],
+                    $match['evidence'][$field] ?? []
+                )));
+            }
+            unset($existing);
+        }
+
+        return array_values($grouped);
+    }
+
+    private function matchOccurrence(array $match): array
+    {
+        return [
+            'id' => $match['id'],
+            'source' => $match['sourceOccurrence'],
+            'rawSimilarityScore' => $match['rawSimilarityScore'],
+            'finalMatchScore' => $match['finalMatchScore'],
+            'classification' => $match['classification'],
+            'status' => $match['status'],
+            'evidence' => $match['evidence'],
+            'explanation' => $match['explanation'],
+        ];
+    }
+
+    private function lowestScore(?float $left, ?float $right): ?float
+    {
+        if ($left === null) {
+            return $right;
+        }
+        if ($right === null) {
+            return $left;
+        }
+
+        return min($left, $right);
+    }
+
+    private function makeMatch(
+        string $id,
+        ?string $sequence,
+        ?string $elb,
+        array $decision,
+        string $status,
+        string $explanation,
+        array $evidence = [],
+        array $sourceOccurrence = []
+    ): array {
+        return [
+            'id' => $id,
+            'sequence' => $sequence,
+            'elb' => $elb,
+            'rawSimilarityScore' => $decision['rawSimilarityScore'],
+            'finalMatchScore' => $decision['finalMatchScore'],
+            'score' => $decision['finalMatchScore'],
+            'scoreThreshold' => $decision['scoreThreshold'],
+            'classification' => $decision['classification'],
+            'status' => $status,
+            'explanation' => $explanation,
+            'evidence' => $evidence,
+            'sourceOccurrence' => $sourceOccurrence,
+        ];
     }
 }

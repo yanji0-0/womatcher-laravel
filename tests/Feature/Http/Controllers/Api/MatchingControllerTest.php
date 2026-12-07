@@ -29,13 +29,16 @@ class MatchingControllerTest extends TestCase
             ->assertOk()
             ->assertExactJsonStructure([
                 'ok',
-                'matches' => ['*' => ['id', 'sequence', 'elb', 'score', 'status', 'explanation', 'evidence']],
+                'matches' => ['*' => ['id', 'sequence', 'elb', 'rawSimilarityScore', 'finalMatchScore', 'score', 'scoreThreshold', 'classification', 'status', 'explanation', 'evidence', 'sourceOccurrence', 'sourceOccurrenceCount']],
                 'performance' => ['totalMs', 'prepareMs', 'referenceDataLoadMs', 'indexMs', 'matchingMs', 'possiblePairs', 'candidatePairs', 'shortlistedPairs', 'fuzzyComparisons', 'confirmedCount', 'reviewQueueCount', 'blockedReasons', 'peakMemoryBytes'],
             ])
             ->assertJsonPath('ok', true)
             ->assertJsonPath('matches.0.sequence', '4726170')
             ->assertJsonPath('matches.0.elb', '103030092')
+            ->assertJsonPath('matches.0.classification', 'Matched')
             ->assertJsonPath('matches.0.status', 'Confirmed')
+            ->assertJsonPath('matches.0.rawSimilarityScore', 99)
+            ->assertJsonPath('matches.0.finalMatchScore', 99)
             ->assertJsonPath('matches.0.evidence.sequenceClosingStationReferenceStatus', 'UNKNOWN')
             ->assertJsonPath('performance.possiblePairs', 1)
             ->assertJsonPath('performance.confirmedCount', 1);
@@ -117,6 +120,61 @@ class MatchingControllerTest extends TestCase
             ->assertJsonPath('matches.0.status', 'Confirmed')
             ->assertJsonPath('matches.0.evidence.directReference', true)
             ->assertJsonPath('matches.0.evidence.directReferenceFields.0', 'header');
+    }
+
+    public function test_blocking_conflicts_reduce_final_score_and_keep_raw_similarity_in_api_response(): void
+    {
+        $this->actingAs(User::factory()->create());
+
+        $records = $this->matchingRecords();
+        $records[1]['aircraft'] = 'RP-C999';
+
+        $response = $this->postJson('/api/match', ['records' => $records]);
+
+        $response
+            ->assertOk()
+            ->assertJsonPath('matches.0.classification', 'Needs Review')
+            ->assertJsonPath('matches.0.rawSimilarityScore', 99)
+            ->assertJsonPath('matches.0.finalMatchScore', 79.99)
+            ->assertJsonPath('matches.0.score', 79.99)
+            ->assertJsonPath('performance.confirmedCount', 0)
+            ->assertJsonPath('performance.reviewQueueCount', 1);
+    }
+
+    public function test_api_classification_enforces_the_fixed_eighty_percent_threshold(): void
+    {
+        $this->actingAs(User::factory()->create());
+        config(['womatcher.match_score_threshold' => 100.0]);
+
+        $response = $this->postJson('/api/match', ['records' => $this->matchingRecords()]);
+
+        $response
+            ->assertOk()
+            ->assertJsonPath('matches.0.rawSimilarityScore', 99)
+            ->assertJsonPath('matches.0.finalMatchScore', 99)
+            ->assertJsonPath('matches.0.scoreThreshold', 80)
+            ->assertJsonPath('matches.0.classification', 'Matched');
+    }
+
+    public function test_api_coalesces_duplicate_suggestions_but_preserves_source_occurrences(): void
+    {
+        $this->actingAs(User::factory()->create());
+
+        $response = $this->postJson('/api/match', ['records' => [
+            ['identifier' => '7000001', 'type' => 'Sequence', 'sourcePage' => 1, 'sourceRow' => 4, 'date' => '2026-08-12', 'description' => 'CHECK LANDING LIGHT'],
+            ['identifier' => '7000001', 'type' => 'Sequence', 'sourcePage' => 2, 'sourceRow' => 7, 'date' => '2026-08-12', 'description' => 'CHECK LANDING LIGHT'],
+            ['identifier' => '100000010', 'type' => 'ELB WO', 'sourcePage' => 3, 'sourceRow' => 2, 'date' => '2026-08-12', 'description' => '7000001 CHECK LANDING LIGHT'],
+        ]]);
+
+        $response
+            ->assertOk()
+            ->assertJsonCount(1, 'matches')
+            ->assertJsonPath('matches.0.classification', 'Needs Review')
+            ->assertJsonPath('matches.0.sourceOccurrenceCount', 2)
+            ->assertJsonPath('matches.0.sourceOccurrences.1.source.sequence.page', 2)
+            ->assertJsonPath('matches.0.sourceOccurrences.1.source.sequence.row', 7)
+            ->assertJsonPath('performance.confirmedCount', 0)
+            ->assertJsonPath('performance.reviewQueueCount', 1);
     }
 
     public function test_unexpected_matching_failure_returns_500_with_original_error(): void

@@ -40,6 +40,7 @@ class MatchingServiceTest extends TestCase
 
         $this->assertSame('Confirmed', $match['status']);
         $this->assertSame('differs', $match['evidence'][$expectedField]);
+        $this->assertNotEmpty($match['evidence']['conflictWarnings']);
     }
 
     public static function mismatchEvidenceCases(): array
@@ -117,6 +118,57 @@ class MatchingServiceTest extends TestCase
         $matches = (new MatchingService)->matchRecords($records);
 
         $this->assertSame('Needs Review', $matches[0]['status']);
+    }
+
+    public function test_coalesces_duplicate_sequence_elb_suggestions_and_retains_source_occurrences(): void
+    {
+        $records = [
+            ['identifier' => '7000001', 'type' => 'Sequence', 'sourcePage' => 1, 'sourceRow' => 4, 'date' => '2026-08-12', 'description' => 'CHECK LANDING LIGHT', 'closingSign' => 'TECH-1', 'closingStation' => 'MNL'],
+            ['identifier' => '7000001', 'type' => 'Sequence', 'sourcePage' => 2, 'sourceRow' => 7, 'date' => '2026-08-12', 'description' => 'CHECK LANDING LIGHT', 'closingSign' => 'TECH-1', 'closingStation' => 'MNL'],
+            ['identifier' => '100000010', 'type' => 'ELB WO', 'sourcePage' => 3, 'sourceRow' => 2, 'date' => '2026-08-12', 'description' => '7000001 CHECK LANDING LIGHT', 'closingSign' => 'TECH-1', 'closingStation' => 'MNL'],
+        ];
+
+        $result = (new MatchingService)->matchRecordsDetailed($records);
+
+        $this->assertCount(1, $result['matches']);
+        $this->assertSame('Needs Review', $result['matches'][0]['classification']);
+        $this->assertSame(2, $result['matches'][0]['sourceOccurrenceCount']);
+        $this->assertCount(2, $result['matches'][0]['sourceOccurrences']);
+        $sequenceOccurrences = array_column(array_column(array_column($result['matches'][0]['sourceOccurrences'], 'source'), 'sequence'), 'recordIndex');
+        $this->assertSame([0, 1], $sequenceOccurrences);
+    }
+
+    public function test_coalesces_duplicate_pairs_when_source_occurrences_have_different_review_statuses(): void
+    {
+        $result = (new MatchingService)->matchRecordsDetailed([
+            ['identifier' => '7000001', 'type' => 'Sequence', 'date' => '2026-08-12', 'description' => 'CHECK LEFT LANDING LIGHT', 'closingSign' => 'TECH-1', 'closingStation' => 'MNL'],
+            ['identifier' => '7000001', 'type' => 'Sequence', 'date' => '2026-08-12', 'description' => 'CHECK RIGHT ENGINE OIL FILTER', 'closingSign' => 'TECH-1', 'closingStation' => 'MNL'],
+            ['identifier' => '100000010', 'type' => 'ELB WO', 'date' => '2026-08-12', 'description' => 'CHECK LEFT LANDING LIGHT', 'closingSign' => 'TECH-1', 'closingStation' => 'MNL'],
+        ]);
+
+        $this->assertCount(1, $result['matches']);
+        $this->assertSame('7000001', $result['matches'][0]['sequence']);
+        $this->assertSame('100000010', $result['matches'][0]['elb']);
+        $this->assertSame('Needs Review', $result['matches'][0]['classification']);
+        $this->assertSame('Needs Review', $result['matches'][0]['status']);
+        $this->assertSame(2, $result['matches'][0]['sourceOccurrenceCount']);
+        $this->assertSame(['Needs Review', 'Unmatched'], array_column($result['matches'][0]['sourceOccurrences'], 'status'));
+        $this->assertSame(['Needs Review', 'Needs Review'], array_column($result['matches'][0]['sourceOccurrences'], 'classification'));
+        $this->assertLessThan(80, $result['matches'][0]['finalMatchScore']);
+    }
+
+    public function test_duplicate_elb_identifiers_cannot_be_auto_matched(): void
+    {
+        $records = [
+            ['identifier' => '7000001', 'type' => 'Sequence', 'date' => '2026-08-12', 'description' => 'CHECK LANDING LIGHT'],
+            ['identifier' => '100000010', 'type' => 'ELB WO', 'date' => '2026-08-12', 'description' => '7000001 CHECK LANDING LIGHT'],
+            ['identifier' => '100000010', 'type' => 'ELB WO', 'date' => '2026-08-12', 'description' => '7000001 CHECK LANDING LIGHT'],
+        ];
+
+        $matches = (new MatchingService)->matchRecords($records);
+
+        $this->assertSame('Needs Review', $matches[0]['classification']);
+        $this->assertContains('Duplicate ELB work-order number makes the candidate ambiguous', $matches[0]['evidence']['mandatoryFailures']);
     }
 
     public function test_keeps_indistinguishable_sequence_candidates_in_review_instead_of_double_assignment(): void
