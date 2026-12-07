@@ -168,7 +168,7 @@ test('uses backend classifications for result tabs, counters, sorting, details, 
                 ok: true,
                 matches: [
                     { id: 'm-100', sequence: '7654321', elb: '100000001', rawSimilarityScore: 100, finalMatchScore: 100, score: 100, scoreThreshold: 80, classification: 'Matched', status: 'Confirmed', sourceOccurrenceCount: 1, evidence: {} },
-                    { id: 'm-80', sequence: '7654323', elb: '100000003', rawSimilarityScore: 80, finalMatchScore: 80, score: 80, scoreThreshold: 80, classification: 'Matched', status: 'Confirmed', sourceOccurrenceCount: 1, evidence: {} },
+                    { id: 'm-80', sequence: '7654323', elb: '100000003', rawSimilarityScore: 80, finalMatchScore: 80, score: 80, scoreThreshold: 80, classification: 'Matched', status: 'Confirmed', sourceOccurrenceCount: 1, evidence: { conflictWarnings: ['Issue date difference exceeds window', 'Closing station differs'] } },
                     { id: 'm-conflict', sequence: '7654322', elb: '100000002', rawSimilarityScore: 99, finalMatchScore: 79.99, score: 79.99, scoreThreshold: 80, classification: 'Needs Review', status: 'Needs Review', sourceOccurrenceCount: 1, evidence: { conflictWarnings: ['Aircraft registration conflict'] } },
                     { id: 'm-79-99', sequence: '7000002', elb: '100000004', rawSimilarityScore: 79.99, finalMatchScore: 79.99, score: 79.99, scoreThreshold: 80, classification: 'Needs Review', status: 'Needs Review', sourceOccurrenceCount: 1, evidence: {} },
                     { id: 'm-76-1', sequence: '7000003', elb: '100000005', rawSimilarityScore: 76.1, finalMatchScore: 76.1, score: 76.1, scoreThreshold: 80, classification: 'Needs Review', status: 'Needs Review', sourceOccurrenceCount: 1, evidence: {} },
@@ -202,6 +202,8 @@ test('uses backend classifications for result tabs, counters, sorting, details, 
     await expect(page.locator('#reviewCount')).toHaveText('6');
     await expect(page.locator('#matchedBody tr')).toHaveCount(2);
     await expect(page.locator('#reviewBody tr')).toHaveCount(6);
+    await expect(page.locator('#matchedBody')).not.toContainText('conflict warning');
+    await expect(page.locator('#reviewBody')).not.toContainText('conflict warning');
 
     await page.locator('#matchedSort').selectOption('score-asc');
     await expect(page.locator('#matchedBody tr').first()).toContainText('7654323');
