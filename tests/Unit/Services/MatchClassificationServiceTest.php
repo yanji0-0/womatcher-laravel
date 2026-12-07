@@ -60,4 +60,35 @@ class MatchClassificationServiceTest extends TestCase
         $this->assertSame(100.0, $decision['finalMatchScore']);
         $this->assertSame('Matched', $decision['classification']);
     }
+
+    #[DataProvider('manualConfirmationCases')]
+    public function test_manual_confirmation_classifies_valid_candidate_as_matched_and_preserves_scores(
+        float $rawScore,
+        bool $hasBlockingConflict,
+        float $expectedFinalScore
+    ): void {
+        $decision = (new MatchClassificationService)->classify($rawScore, true, $hasBlockingConflict, true);
+
+        $this->assertSame('Matched', $decision['classification']);
+        $this->assertSame($rawScore, $decision['rawSimilarityScore']);
+        $this->assertSame($expectedFinalScore, $decision['finalMatchScore']);
+    }
+
+    public static function manualConfirmationCases(): array
+    {
+        return [
+            '79.99 percent without conflict' => [79.99, false, 79.99],
+            '65 percent without conflict' => [65.0, false, 65.0],
+            '45 percent without conflict' => [45.0, false, 45.0],
+            '99 percent with blocking conflict' => [99.0, true, 79.99],
+        ];
+    }
+
+    public function test_manual_confirmation_without_elb_candidate_remains_needs_review(): void
+    {
+        $decision = (new MatchClassificationService)->classify(75.0, false, false, true);
+
+        $this->assertSame('Needs Review', $decision['classification']);
+        $this->assertNull($decision['finalMatchScore']);
+    }
 }

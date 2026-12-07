@@ -9,8 +9,12 @@ class MatchClassificationService
     /**
      * @return array{rawSimilarityScore: ?float, finalMatchScore: ?float, classification: string, scoreThreshold: float}
      */
-    public function classify(?float $rawSimilarityScore, bool $hasCandidate, bool $hasBlockingConflict): array
-    {
+    public function classify(
+        ?float $rawSimilarityScore,
+        bool $hasCandidate,
+        bool $hasBlockingConflict,
+        bool $isManuallyConfirmed = false
+    ): array {
         $threshold = self::SCORE_THRESHOLD;
         $rawSimilarityScore = $rawSimilarityScore === null
             ? null
@@ -22,15 +26,19 @@ class MatchClassificationService
             $finalMatchScore = min($finalMatchScore, $threshold - 0.01);
         }
 
+        $isAutomaticMatch = $hasCandidate
+            && ! $hasBlockingConflict
+            && $finalMatchScore !== null
+            && $finalMatchScore >= $threshold;
+
+        $isValidManualConfirmation = $isManuallyConfirmed && $hasCandidate;
+
         return [
             'rawSimilarityScore' => $rawSimilarityScore,
             'finalMatchScore' => $finalMatchScore,
-            'classification' => $hasCandidate
-                && ! $hasBlockingConflict
-                && $finalMatchScore !== null
-                && $finalMatchScore >= $threshold
-                    ? 'Matched'
-                    : 'Needs Review',
+            'classification' => ($isValidManualConfirmation || $isAutomaticMatch)
+                ? 'Matched'
+                : 'Needs Review',
             'scoreThreshold' => $threshold,
         ];
     }

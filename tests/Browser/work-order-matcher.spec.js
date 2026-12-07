@@ -131,6 +131,7 @@ test('supports manual confirmation and rejection while blocking duplicate ELB as
                     { id: 'm-7654321', sequence: '7654321', elb: '100000001', rawSimilarityScore: 99, finalMatchScore: 99, score: 99, scoreThreshold: 80, classification: 'Matched', sourceOccurrenceCount: 1, status: 'Confirmed', explanation: 'Confirmed.', evidence: {} },
                     { id: 'm-7654322', sequence: '7654322', elb: '100000001', rawSimilarityScore: 91, finalMatchScore: 79.99, score: 79.99, scoreThreshold: 80, classification: 'Needs Review', sourceOccurrenceCount: 1, status: 'Needs Review', explanation: 'Duplicate candidate.', evidence: { date: 'matches', description: 'similar', descriptionSimilarity: 94, closingStation: 'matches', closingSign: 'matches' } },
                     { id: 'm-7654323', sequence: '7654323', elb: '100000003', rawSimilarityScore: 88, finalMatchScore: 79.99, score: 79.99, scoreThreshold: 80, classification: 'Needs Review', sourceOccurrenceCount: 1, status: 'Needs Review', explanation: 'Manual review.', evidence: { date: 'matches', description: 'similar', descriptionSimilarity: 89, closingStation: 'matches', closingSign: 'matches' } },
+                    { id: 'm-7654324', sequence: '7654324', elb: '100000004', rawSimilarityScore: 65, finalMatchScore: 65, score: 65, scoreThreshold: 80, classification: 'Needs Review', sourceOccurrenceCount: 1, status: 'Needs Review', explanation: 'Low score manual review.', evidence: { date: 'matches', description: 'similar', descriptionSimilarity: 65 } },
                 ],
                 performance: { totalMs: 4 },
             }),
@@ -153,9 +154,42 @@ test('supports manual confirmation and rejection while blocking duplicate ELB as
     const confirmRow = page.locator('#reviewBody tr').filter({ hasText: '7654323' });
     await confirmRow.locator('[data-review]').click();
     await page.locator('[data-confirm-review="m-7654323"]').click();
-    await expect(page.locator('#matchedCount')).toHaveText('1');
+    await expect(page.locator('#reviewDrawer')).not.toHaveClass(/is-open/);
+    await expect(page.locator('#toastRegion')).toContainText('Match confirmed');
+    await expect(page.locator('#toastRegion')).toContainText('The work order has been moved to Matched.');
+    await expect(page.locator('#matchedCount')).toHaveText('2');
     await expect(page.locator('#reviewCount')).toHaveText('2');
-    await expect(page.locator('#reviewBody')).toContainText('Reviewer confirmed; score classification unchanged');
+    await expect(page.locator('#reviewBody')).not.toContainText('7654323');
+    await expect(page.locator('#reviewBody')).not.toContainText('Reviewer confirmed; score classification unchanged');
+    await expect(page.locator('#matchedBody')).toContainText('7654323');
+    await expect(page.locator('#matchedBody')).toContainText('79.99%');
+    await expect(page.locator('#matchedBody')).not.toContainText('Reviewer confirmed; score classification unchanged');
+    await expect(page.locator('#matchedBody tr').filter({ hasText: '7654323' }).locator('.action-link.is-reviewed')).toContainText('Reviewed');
+
+    const lowScoreRow = page.locator('#reviewBody tr').filter({ hasText: '7654324' });
+    await lowScoreRow.locator('[data-review]').click();
+    await page.locator('[data-confirm-review="m-7654324"]').click();
+    await expect(page.locator('#matchedCount')).toHaveText('3');
+    await expect(page.locator('#reviewCount')).toHaveText('1');
+    await expect(page.locator('#matchedBody')).toContainText('7654324');
+    await expect(page.locator('#matchedBody')).toContainText('65%');
+
+    // Repeated confirmation must not create duplicate records.
+    await page.locator('[data-result-tab="matched"]').click();
+    await page.locator('#matchedBody tr').filter({ hasText: '7654323' }).locator('[data-review]').click();
+    await page.locator('[data-confirm-review="m-7654323"]').click();
+    await expect(page.locator('#matchedCount')).toHaveText('3');
+    await expect(page.locator('#matchedBody tr')).toHaveCount(3);
+
+    // Manually confirmed pairs are included in CSV exports.
+    await page.locator('#exportBtn').click();
+    await expect(page.locator('#exportCount')).toHaveText('3');
+    const downloadPromise = page.waitForEvent('download');
+    await page.locator('#downloadCsvBtn').click();
+    const download = await downloadPromise;
+    const csv = readFileSync(await download.path(), 'utf8');
+    expect(csv).toContain('="7654323",="100000003"');
+    expect(csv).toContain('="7654324",="100000004"');
 });
 
 test('uses backend classifications for result tabs, counters, sorting, details, and exports', async ({ page }) => {

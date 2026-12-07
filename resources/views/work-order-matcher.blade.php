@@ -127,7 +127,7 @@
         <button class="result-tab" role="tab" aria-selected="false" data-result-tab="review">Needs Review <span id="reviewCount">0</span></button>
       </div>
       <section class="result-panel is-active" id="matchedPanel" data-result-panel="matched">
-        <div class="result-heading"><div><h2>Matched</h2><p>Unique, eligible Sequence-to-ELB pairs scoring at least {{ number_format(\App\Services\MatchClassificationService::SCORE_THRESHOLD, 2) }}% (maximum 100%).</p></div><strong id="matchedTotal">0 pairs</strong></div>
+        <div class="result-heading"><div><h2>Matched</h2><p>Automatically matched and manually confirmed Sequence-to-ELB pairs.</p></div><strong id="matchedTotal">0 pairs</strong></div>
         <div class="table-toolbar matches-toolbar">
           <label class="search-field"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg><input id="matchedSearch" type="search" placeholder="Search Sequence or ELB WO"></label>
           <select id="matchedSort" class="select-control" aria-label="Sort matched results">
