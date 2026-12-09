@@ -188,7 +188,7 @@
 @media (max-width: 600px) {
     .topbar {
         height: auto;
-        min-height: 58px;
+        min-height: 66px;
         flex-wrap: wrap;
         gap: 6px;
         padding: 8px 10px;
