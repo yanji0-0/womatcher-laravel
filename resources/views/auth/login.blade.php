@@ -5,13 +5,13 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="description" content="Sign in to Work Order Matcher">
     <title>Sign in · Work Order Matcher</title>
-    <link rel="icon" type="image/png" href="{{ asset('images/womatcherv1.png') }}">
+    <link rel="icon" type="image/png" href="{{ asset('images/womatcher-v2.png') }}">
     @vite(['resources/css/app.css', 'resources/js/auth.js'])
 </head>
-<body class="auth-page">
+<body class="auth-page" style="--auth-background-image: url('{{ asset('images/womatcher-bg.png') }}')">
     <main class="auth-card">
         <a class="auth-brand" href="{{ route('login') }}">
-            <img class="brand-logo" src="{{ asset('images/womatcherv1.png') }}" alt="">
+            <img class="brand-logo" src="{{ asset('images/womatcher-v2.png') }}" alt="">
             <span>Work Order Matcher</span>
         </a>
         <div class="auth-heading">

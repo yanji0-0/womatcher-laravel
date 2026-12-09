@@ -29,7 +29,7 @@ class WorkOrderMatcherPageTest extends TestCase
             ->assertSee('id="reviewDrawer"', false)
             ->assertSee('id="exportModal"', false)
             ->assertSee('id="newSessionBtn"', false)
-            ->assertSee(asset('images/womatcherv1.png'), false)
+            ->assertSee(asset('images/womatcher-v2.png'), false)
             ->assertSee($user->name)
             ->assertSee(route('logout'), false)
             ->assertDontSee('WOM-2026-042')
