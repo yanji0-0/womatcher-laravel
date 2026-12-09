@@ -6,8 +6,8 @@
   <meta name="description" content="PDF-based work order matching workspace">
   <meta name="csrf-token" content="{{ csrf_token() }}">
   <title>Work Order Matcher</title>
-  <link rel="icon" type="image/png" href="{{ asset('images/womatcher-v2.png') }}">
-  <link rel="apple-touch-icon" href="{{ asset('images/womatcher-v2.png') }}">
+  <link rel="icon" type="image/png" href="{{ asset('images/project-logo-tpj.png') }}">
+  <link rel="apple-touch-icon" href="{{ asset('images/project-logo-tpj.png') }}">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -17,7 +17,7 @@
 <body data-extract-url="{{ route('extractions.store') }}" data-match-url="{{ route('matches.store') }}" data-export-xlsx-url="{{ route('matches.export.xlsx') }}">
   <header class="topbar">
     <a class="brand" href="#" aria-label="Work Order Matcher home">
-      <img class="brand-logo" src="{{ asset('images/womatcher-v2.png') }}" alt="" aria-hidden="true">
+      <img class="brand-logo" src="{{ asset('images/project-logo-tpj.png') }}" alt="" aria-hidden="true">
       <span>Work Order Matcher</span>
     </a>
     <div class="topbar-actions">
@@ -165,7 +165,7 @@
   <footer class="site-footer">
     <div class="site-footer-inner">
       <div class="footer-brand">
-        <img class="brand-logo footer-logo" src="{{ asset('images/womatcher-v2.png') }}" alt="" aria-hidden="true">
+        <img class="brand-logo footer-logo" src="{{ asset('images/project-logo-tpj.png') }}" alt="" aria-hidden="true">
         <div><strong>Work Order Matcher</strong><span>Layout-aware extraction and assisted record matching</span></div>
       </div>
       <div class="footer-details">

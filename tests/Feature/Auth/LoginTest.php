@@ -20,7 +20,7 @@ class LoginTest extends TestCase
             ->assertSee('name="email"', false)
             ->assertSee('name="password"', false)
             ->assertSee('data-password-toggle', false)
-            ->assertSee(asset('images/womatcher-v2.png'), false)
+            ->assertSee(asset('images/project-logo-tpj.png'), false)
             ->assertSee(asset('images/womatcher-bg.png'), false)
             ->assertDontSee('Register');
     }
