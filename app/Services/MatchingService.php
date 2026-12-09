@@ -907,6 +907,7 @@ class MatchingService
                 'closingDate' => (string) ($elb['closingDate'] ?? $elb['closingDateOriginal'] ?? ''),
                 'closingStation' => (string) ($elb['closingStation'] ?? ''),
                 'state' => (string) ($elb['state'] ?? ''),
+                'esignDoc' => (string) ($elb['esignDoc'] ?? ''),
             ];
         }
 

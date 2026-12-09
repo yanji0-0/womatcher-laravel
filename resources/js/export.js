@@ -1,6 +1,6 @@
 export const SCORE_THRESHOLD = 80;
 
-export const EXPORT_HEADERS = [
+export const CSV_EXPORT_HEADERS = [
     '7-digit Sequence No.',
     '9-digit ELB WO',
     'AC_REG',
@@ -8,6 +8,11 @@ export const EXPORT_HEADERS = [
     'CLOSING_DATE',
     'CLOSING_STATION',
     'STATE',
+];
+
+export const XLSX_EXPORT_HEADERS = [
+    ...CSV_EXPORT_HEADERS,
+    'ESIGN DOC',
 ];
 
 export function isManuallyConfirmed(match) {
@@ -97,6 +102,7 @@ export function confirmedMatchExportRows(matches) {
             closingDate: String(elbSource.closingDate ?? ''),
             closingStation: String(elbSource.closingStation ?? ''),
             state: String(elbSource.state ?? ''),
+            esignDoc: String(elbSource.esignDoc ?? ''),
         });
     }
 
@@ -115,7 +121,7 @@ export function confirmedMatchesCsv(matches) {
         row.state,
     ].map(toExcelCsvCell).join(','));
 
-    return `\uFEFF${EXPORT_HEADERS.join(',')}\r\n${csvRows.join('\r\n')}`;
+    return `\uFEFF${CSV_EXPORT_HEADERS.join(',')}\r\n${csvRows.join('\r\n')}`;
 }
 
 function toExcelCsvCell(value) {

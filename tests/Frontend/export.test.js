@@ -5,7 +5,8 @@ import {
     confirmedMatchExportRows,
     confirmedMatchesCsv,
     effectiveClassification,
-    EXPORT_HEADERS,
+    CSV_EXPORT_HEADERS,
+    XLSX_EXPORT_HEADERS,
     safeCsvFilename,
     safeXlsxFilename,
 } from '../../resources/js/export.js';
@@ -56,6 +57,7 @@ test('exports unique automatic and manually confirmed pairs with ELB-only metada
                 closingDate: '2026-01-02',
                 closingStation: 'SEQ',
                 state: 'SEQUENCE-STATE',
+                esignDoc: 'SEQUENCE-ESIGN',
             },
             elbMetadata: {
                 aircraftRegistration: 'ELB-AC',
@@ -63,6 +65,7 @@ test('exports unique automatic and manually confirmed pairs with ELB-only metada
                 closingDate: '2026-03-04',
                 closingStation: 'ILO',
                 state: 'CLOSED',
+                esignDoc: '0000/ELB-+42',
             },
             sourceOccurrences: [{
                 source: {
@@ -74,6 +77,7 @@ test('exports unique automatic and manually confirmed pairs with ELB-only metada
                         closingDate: '2026-02-01',
                         closingStation: 'MNL',
                         state: 'OPEN',
+                        esignDoc: 'WRONG-OCCURRENCE-ESIGN',
                     },
                 },
             }],
@@ -109,6 +113,7 @@ test('exports unique automatic and manually confirmed pairs with ELB-only metada
             closingDate: '2026-03-04',
             closingStation: 'ILO',
             state: 'CLOSED',
+            esignDoc: '0000/ELB-+42',
         },
         {
             sequence: '0001235',
@@ -118,6 +123,7 @@ test('exports unique automatic and manually confirmed pairs with ELB-only metada
             closingDate: '',
             closingStation: '',
             state: '',
+            esignDoc: '',
         },
         {
             sequence: '0001236',
@@ -127,6 +133,7 @@ test('exports unique automatic and manually confirmed pairs with ELB-only metada
             closingDate: '',
             closingStation: '',
             state: '',
+            esignDoc: '',
         },
     ]);
 });
@@ -147,14 +154,14 @@ test('CSV export uses the exact seven-column order and preserves text safely for
     ]);
 
     assert.equal(csv.charCodeAt(0), 0xFEFF);
-    assert.equal(csv.slice(1).split('\r\n')[0], EXPORT_HEADERS.join(','));
+    assert.equal(csv.slice(1).split('\r\n')[0], CSV_EXPORT_HEADERS.join(','));
     assert.equal(
         csv.slice(1).split('\r\n')[1],
         '"=""0001234""","=""001234567""","=""=HYPERLINK(""""https://example.test"""",""""open"""")""","=""0000731""","=""2026-03-04""","=""ILO""","=""CLOSED"""'
     );
 });
 
-test('CSV and XLSX consume the same seven-field export row data', () => {
+test('XLSX rows include selected ELB ESIGN DOC while CSV remains seven columns', () => {
     const matches = [matchedRecord({
         elbMetadata: {
             aircraftRegistration: 'RP-C001',
@@ -162,6 +169,7 @@ test('CSV and XLSX consume the same seven-field export row data', () => {
             closingDate: '2026-12-01',
             closingStation: 'CEB',
             state: 'CLOSED',
+            esignDoc: '=HYPERLINK("https://example.test","open")',
         },
     })];
 
@@ -173,8 +181,11 @@ test('CSV and XLSX consume the same seven-field export row data', () => {
         closingDate: '2026-12-01',
         closingStation: 'CEB',
         state: 'CLOSED',
+        esignDoc: '=HYPERLINK("https://example.test","open")',
     }]);
-    assert.equal(confirmedMatchesCsv(matches).slice(1).split('\r\n')[0], EXPORT_HEADERS.join(','));
+    assert.deepEqual(XLSX_EXPORT_HEADERS, [...CSV_EXPORT_HEADERS, 'ESIGN DOC']);
+    assert.equal(confirmedMatchesCsv(matches).slice(1).split('\r\n')[0], CSV_EXPORT_HEADERS.join(','));
+    assert.equal(confirmedMatchesCsv(matches).slice(1).split('\r\n')[1].split(',').length, 7);
 });
 
 test('export filename is sanitized and receives a csv extension', () => {

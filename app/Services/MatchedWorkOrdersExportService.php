@@ -18,6 +18,7 @@ class MatchedWorkOrdersExportService
         'CLOSING_DATE',
         'CLOSING_STATION',
         'STATE',
+        'ESIGN DOC',
     ];
 
     /**
@@ -41,6 +42,7 @@ class MatchedWorkOrdersExportService
                 (string) ($row['closingDate'] ?? ''),
                 (string) ($row['closingStation'] ?? ''),
                 (string) ($row['state'] ?? ''),
+                (string) ($row['esignDoc'] ?? ''),
             ];
 
             foreach ($values as $columnIndex => $value) {
@@ -56,13 +58,13 @@ class MatchedWorkOrdersExportService
         }
 
         $lastRow = count($uniqueRows) + 1;
-        $sheet->getStyle('A1:G1')->getFont()->setBold(true);
-        $sheet->getStyle("A1:G{$lastRow}")
+        $sheet->getStyle('A1:H1')->getFont()->setBold(true);
+        $sheet->getStyle("A1:H{$lastRow}")
             ->getAlignment()
             ->setHorizontal(Alignment::HORIZONTAL_LEFT)
             ->setVertical(Alignment::VERTICAL_CENTER);
         $sheet->freezePane('A2');
-        $sheet->setAutoFilter("A1:G{$lastRow}");
+        $sheet->setAutoFilter("A1:H{$lastRow}");
 
         foreach ([
             'A' => 22,
@@ -72,6 +74,7 @@ class MatchedWorkOrdersExportService
             'E' => 18,
             'F' => 20,
             'G' => 16,
+            'H' => 24,
         ] as $column => $width) {
             $sheet->getColumnDimension($column)->setWidth($width);
         }
@@ -79,7 +82,7 @@ class MatchedWorkOrdersExportService
         if ($uniqueRows !== []) {
             $sheet->getStyle("A2:D{$lastRow}")->getNumberFormat()->setFormatCode('@');
             $sheet->getStyle("E2:E{$lastRow}")->getNumberFormat()->setFormatCode('yyyy-mm-dd');
-            $sheet->getStyle("F2:G{$lastRow}")->getNumberFormat()->setFormatCode('@');
+            $sheet->getStyle("F2:H{$lastRow}")->getNumberFormat()->setFormatCode('@');
         }
 
         return $spreadsheet;

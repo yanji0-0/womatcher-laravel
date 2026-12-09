@@ -22,7 +22,7 @@ class MatchedWorkOrdersExportRequest extends FormRequest
 
         return [
             'rows' => ['present', 'array', "max:{$maximumRecords}"],
-            'rows.*' => ['required', 'array:sequence,elb,aircraftRegistration,defectId,closingDate,closingStation,state'],
+            'rows.*' => ['required', 'array:sequence,elb,aircraftRegistration,defectId,closingDate,closingStation,state,esignDoc'],
             'rows.*.sequence' => ['required', 'string', 'regex:/^\d{7}$/'],
             'rows.*.elb' => ['required', 'string', 'regex:/^\d{9}$/'],
             'rows.*.aircraftRegistration' => ['present', 'nullable', 'string', 'max:255'],
@@ -30,6 +30,7 @@ class MatchedWorkOrdersExportRequest extends FormRequest
             'rows.*.closingDate' => ['present', 'nullable', 'string', 'max:64'],
             'rows.*.closingStation' => ['present', 'nullable', 'string', 'max:255'],
             'rows.*.state' => ['present', 'nullable', 'string', 'max:255'],
+            'rows.*.esignDoc' => ['present', 'nullable', 'string', 'max:255'],
         ];
     }
 }

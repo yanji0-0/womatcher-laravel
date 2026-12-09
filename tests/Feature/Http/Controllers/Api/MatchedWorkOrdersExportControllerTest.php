@@ -12,7 +12,7 @@ class MatchedWorkOrdersExportControllerTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_downloads_a_seven_column_xlsx_with_text_identifiers_and_formatted_elb_metadata(): void
+    public function test_downloads_an_eight_column_xlsx_with_text_identifiers_and_formatted_elb_metadata(): void
     {
         $this->actingAs(User::factory()->create());
         $rows = [
@@ -24,6 +24,7 @@ class MatchedWorkOrdersExportControllerTest extends TestCase
                 'closingDate' => '2026-03-04',
                 'closingStation' => 'ILO',
                 'state' => 'CLOSED',
+                'esignDoc' => '0000/ELB-+42',
             ],
             [
                 'sequence' => '0001234',
@@ -33,6 +34,17 @@ class MatchedWorkOrdersExportControllerTest extends TestCase
                 'closingDate' => '2026-03-05',
                 'closingStation' => 'MNL',
                 'state' => 'OPEN',
+                'esignDoc' => 'SHOULD NOT REPLACE THE SELECTED RECORD',
+            ],
+            [
+                'sequence' => '0001235',
+                'elb' => '001234568',
+                'aircraftRegistration' => 'RP-C002',
+                'defectId' => 'DEF-2',
+                'closingDate' => '2026-03-05',
+                'closingStation' => 'MNL',
+                'state' => 'CLOSED',
+                'esignDoc' => '=HYPERLINK("https://example.test","open")',
             ],
         ];
 
@@ -50,7 +62,7 @@ class MatchedWorkOrdersExportControllerTest extends TestCase
             $spreadsheet = IOFactory::load($path);
             $sheet = $spreadsheet->getActiveSheet();
             $headers = [];
-            foreach (range('A', 'G') as $column) {
+            foreach (range('A', 'H') as $column) {
                 $headers[] = $sheet->getCell("{$column}1")->getValue();
             }
 
@@ -62,6 +74,7 @@ class MatchedWorkOrdersExportControllerTest extends TestCase
                 'CLOSING_DATE',
                 'CLOSING_STATION',
                 'STATE',
+                'ESIGN DOC',
             ], $headers);
             $this->assertSame('0001234', $sheet->getCell('A2')->getValue());
             $this->assertSame('001234567', $sheet->getCell('B2')->getValue());
@@ -76,11 +89,16 @@ class MatchedWorkOrdersExportControllerTest extends TestCase
             $this->assertSame(DataType::TYPE_STRING, $sheet->getCell('F2')->getDataType());
             $this->assertSame('CLOSED', $sheet->getCell('G2')->getValue());
             $this->assertSame(DataType::TYPE_STRING, $sheet->getCell('G2')->getDataType());
-            $this->assertSame(2, $sheet->getHighestDataRow());
+            $this->assertSame('0000/ELB-+42', $sheet->getCell('H2')->getValue());
+            $this->assertSame(DataType::TYPE_STRING, $sheet->getCell('H2')->getDataType());
+            $this->assertSame('=HYPERLINK("https://example.test","open")', $sheet->getCell('H3')->getValue());
+            $this->assertSame(DataType::TYPE_STRING, $sheet->getCell('H3')->getDataType());
+            $this->assertSame(3, $sheet->getHighestDataRow());
             $this->assertTrue($sheet->getStyle('A1')->getFont()->getBold());
             $this->assertSame('A2', $sheet->getFreezePane());
-            $this->assertSame('A1:G2', $sheet->getAutoFilter()->getRange());
+            $this->assertSame('A1:H3', $sheet->getAutoFilter()->getRange());
             $this->assertSame(22.0, $sheet->getColumnDimension('A')->getWidth());
+            $this->assertSame(24.0, $sheet->getColumnDimension('H')->getWidth());
         } finally {
             $spreadsheet?->disconnectWorksheets();
             unlink($path);
@@ -99,6 +117,7 @@ class MatchedWorkOrdersExportControllerTest extends TestCase
             'closingDate' => '',
             'closingStation' => '',
             'state' => '',
+            'esignDoc' => '',
         ]]]);
         $response->assertOk();
 
@@ -109,7 +128,7 @@ class MatchedWorkOrdersExportControllerTest extends TestCase
             $spreadsheet = IOFactory::load($path);
             $sheet = $spreadsheet->getActiveSheet();
 
-            foreach (range('C', 'G') as $column) {
+            foreach (range('C', 'H') as $column) {
                 $this->assertNull($sheet->getCell("{$column}2")->getValue());
             }
         } finally {
@@ -128,6 +147,7 @@ class MatchedWorkOrdersExportControllerTest extends TestCase
             'closingDate' => '',
             'closingStation' => '',
             'state' => '',
+            'esignDoc' => '',
         ]];
 
         $this->postJson('/api/matches/export/xlsx', ['rows' => $rows])

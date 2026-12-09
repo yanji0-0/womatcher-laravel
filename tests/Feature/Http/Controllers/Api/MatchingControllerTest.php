@@ -29,7 +29,7 @@ class MatchingControllerTest extends TestCase
             ->assertOk()
             ->assertExactJsonStructure([
                 'ok',
-                'matches' => ['*' => ['id', 'sequence', 'elb', 'rawSimilarityScore', 'finalMatchScore', 'score', 'scoreThreshold', 'classification', 'status', 'explanation', 'evidence', 'sourceOccurrence' => ['sequence' => ['identifier', 'recordIndex', 'page', 'row'], 'elb' => ['identifier', 'recordIndex', 'page', 'row', 'aircraftRegistration', 'defectId', 'closingDate', 'closingStation', 'state']], 'sourceOccurrenceCount']],
+                'matches' => ['*' => ['id', 'sequence', 'elb', 'rawSimilarityScore', 'finalMatchScore', 'score', 'scoreThreshold', 'classification', 'status', 'explanation', 'evidence', 'sourceOccurrence' => ['sequence' => ['identifier', 'recordIndex', 'page', 'row'], 'elb' => ['identifier', 'recordIndex', 'page', 'row', 'aircraftRegistration', 'defectId', 'closingDate', 'closingStation', 'state', 'esignDoc']], 'sourceOccurrenceCount']],
                 'performance' => ['totalMs', 'prepareMs', 'referenceDataLoadMs', 'indexMs', 'matchingMs', 'possiblePairs', 'candidatePairs', 'shortlistedPairs', 'fuzzyComparisons', 'confirmedCount', 'reviewQueueCount', 'blockedReasons', 'peakMemoryBytes'],
             ])
             ->assertJsonPath('ok', true)
@@ -58,6 +58,7 @@ class MatchingControllerTest extends TestCase
                 'text' => 'DIRECT SEQUENCE LINK',
                 'closingDate' => '2026-01-02',
                 'closingStation' => 'SEQ',
+                'esignDoc' => 'SEQ-0001',
             ],
             [
                 'woNumber' => '001234567',
@@ -69,6 +70,7 @@ class MatchingControllerTest extends TestCase
                 'text' => 'DIRECT SEQUENCE LINK',
                 'closingDate' => '2026-03-04',
                 'closingStation' => 'ILO',
+                'esignDoc' => '0000/ELB-+42',
             ],
         ];
 
@@ -82,7 +84,8 @@ class MatchingControllerTest extends TestCase
             ->assertJsonPath('matches.0.sourceOccurrence.elb.defectId', '00000731')
             ->assertJsonPath('matches.0.sourceOccurrence.elb.closingDate', '2026-03-04')
             ->assertJsonPath('matches.0.sourceOccurrence.elb.closingStation', 'ILO')
-            ->assertJsonPath('matches.0.sourceOccurrence.elb.state', 'CLOSED');
+            ->assertJsonPath('matches.0.sourceOccurrence.elb.state', 'CLOSED')
+            ->assertJsonPath('matches.0.sourceOccurrence.elb.esignDoc', '0000/ELB-+42');
     }
 
     public function test_missing_records_return_400_with_original_error(): void
