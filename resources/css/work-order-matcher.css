@@ -144,15 +144,19 @@ html[data-theme="dark"]{
 }
 body{display:flex;min-height:100vh;flex-direction:column;background:#f5f9fc}
 html[data-theme="dark"] body{background:radial-gradient(circle at 55% 25%,#0b2739 0,transparent 38rem),#071522}
-.topbar,.site-footer{position:relative;isolation:isolate;overflow:hidden;background:linear-gradient(110deg,var(--brand-header-deep),var(--brand-header) 44%,#09b8ca)}
+.topbar,.site-footer{position:relative;isolation:isolate;background:linear-gradient(110deg,var(--brand-header-deep),var(--brand-header) 44%,#09b8ca)}
+.topbar{overflow:visible}
+.site-footer{overflow:hidden}
 .topbar::before,.site-footer::before{position:absolute;z-index:-1;content:"";pointer-events:none}
-.topbar::before{inset:-90px 20% -80px 28%;transform:rotate(-8deg);background:linear-gradient(155deg,transparent 37%,rgba(0,116,190,.7) 38% 48%,rgba(31,205,174,.78) 49% 55%,transparent 56%);opacity:.85}
+.topbar::before{inset:0 20% 0 28%;transform:skewX(-22deg);background:linear-gradient(155deg,transparent 28%,rgba(0,116,190,.7) 29% 52%,rgba(31,205,174,.78) 53% 66%,transparent 67%);opacity:.85}
 .site-footer::before{inset:-130px 25% 35px 18%;transform:rotate(5deg);background:linear-gradient(165deg,transparent 40%,rgba(0,112,190,.72) 41% 52%,rgba(38,209,177,.8) 53% 58%,transparent 59%);opacity:.85}
 .topbar{height:92px;padding:0 36px;border-bottom:0}
 .topbar .brand{gap:16px;font-size:22px}
 .topbar .account-identity{min-height:50px;padding:7px 14px 7px 8px}
 .topbar .account-avatar{width:34px;height:34px}
-.topbar .account-name{font-size:14px}
+.topbar .account-name{color:#062f2b;font-size:14px}
+.topbar .account-identity>.account-copy>.account-role{color:#526477}
+.topbar .account-caret{color:#526477}
 .topbar .theme-toggle,.topbar .btn-secondary{min-height:50px;border-radius:9px;padding-inline:16px;font-size:14px}
 .app-shell{width:100%;max-width:var(--workspace-width);flex:1;padding:0 32px 72px}
 .workspace-tabs{height:74px;margin-bottom:34px;gap:10px}
