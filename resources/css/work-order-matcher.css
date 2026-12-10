@@ -120,3 +120,81 @@ html[data-theme="dark"] .shared-term,html[data-theme="dark"] .highlight-legend m
 html[data-theme="dark"] .type-pill.elb{background:#25213b;color:#b8ace8}
 html[data-theme="dark"] .status-pill.unmatched{background:#263746;color:#a9b8c6}
 html[data-theme="dark"] .algorithm-note{background:var(--surface-alt);border:1px solid var(--border);color:var(--muted)}
+
+/* Reference-inspired workspace shell. The product logo remains the original asset. */
+:root{
+  --brand-header:#08a9dd;
+  --brand-header-deep:#087fbd;
+  --brand-wave:#18c7ad;
+  --workspace-width:1680px;
+}
+html[data-theme="dark"]{
+  --bg:#071522;
+  --surface:#101f2d;
+  --surface-alt:#0b2638;
+  --border:#344b5e;
+  --border-strong:#466176;
+  --text:#f2f6fa;
+  --muted:#a9b8c8;
+  --primary:#13bce9;
+  --primary-hover:#39c8ee;
+  --primary-soft:#08354a;
+  --success:#22d3b2;
+  --success-soft:#103d39;
+}
+body{display:flex;min-height:100vh;flex-direction:column;background:#f5f9fc}
+html[data-theme="dark"] body{background:radial-gradient(circle at 55% 25%,#0b2739 0,transparent 38rem),#071522}
+.topbar,.site-footer{position:relative;isolation:isolate;overflow:hidden;background:linear-gradient(110deg,var(--brand-header-deep),var(--brand-header) 44%,#09b8ca)}
+.topbar::before,.site-footer::before{position:absolute;z-index:-1;content:"";pointer-events:none}
+.topbar::before{inset:-90px 20% -80px 28%;transform:rotate(-8deg);background:linear-gradient(155deg,transparent 37%,rgba(0,116,190,.7) 38% 48%,rgba(31,205,174,.78) 49% 55%,transparent 56%);opacity:.85}
+.site-footer::before{inset:-130px 25% 35px 18%;transform:rotate(5deg);background:linear-gradient(165deg,transparent 40%,rgba(0,112,190,.72) 41% 52%,rgba(38,209,177,.8) 53% 58%,transparent 59%);opacity:.85}
+.topbar{height:92px;padding:0 36px;border-bottom:0}
+.topbar .brand{gap:16px;font-size:22px}
+.topbar .account-identity{min-height:50px;padding:7px 14px 7px 8px}
+.topbar .account-avatar{width:34px;height:34px}
+.topbar .account-name{font-size:14px}
+.topbar .theme-toggle,.topbar .btn-secondary{min-height:50px;border-radius:9px;padding-inline:16px;font-size:14px}
+.app-shell{width:100%;max-width:var(--workspace-width);flex:1;padding:0 32px 72px}
+.workspace-tabs{height:74px;margin-bottom:34px;gap:10px}
+.tab{height:74px;padding:0 20px;font-size:15px}
+.tab.is-active{border-bottom-width:3px}
+.section-heading{margin-bottom:20px}
+.section-heading h1{font-size:26px}
+.section-heading h2{font-size:21px}
+.eyebrow{font-size:12px}
+.demo-notice{min-height:52px;margin-bottom:20px;padding:11px 16px;border-radius:8px;font-size:13px}
+.upload-card{padding:22px;border-radius:12px}
+.upload-card-header{margin-bottom:18px}
+.upload-card-header h2{font-size:18px}
+.upload-card-header p{font-size:13px}
+.file-type-icon{width:48px;height:48px;border-radius:9px}
+.single-upload-card .drop-zone{min-height:246px;border-color:#27aee0;border-radius:10px;background:linear-gradient(135deg,rgba(15,178,225,.055),rgba(255,255,255,.32))}
+.drop-zone>svg{width:34px;height:34px}
+.drop-zone strong{font-size:17px}
+.drop-zone span{font-size:13px}
+.browse-btn{min-height:46px;padding-inline:20px;border-color:#149ed2;color:#0879a8;font-size:15px}
+.workspace-overview{margin-top:30px}
+.metric-grid{gap:16px}
+.metric{min-height:142px;padding:20px;border-radius:10px}
+.metric-label{font-size:14px}
+.metric strong{font-size:30px}
+.metric small{font-size:13px}
+.metric:last-child strong{color:var(--success)}
+.site-footer{margin-top:auto;padding:30px 32px 20px}
+.site-footer-inner,.footer-note{max-width:calc(var(--workspace-width) - 64px)}
+.footer-brand strong{font-size:17px}
+.footer-brand span:not(.brand-mark){font-size:12px}
+.footer-details{font-size:12px}
+html[data-theme="dark"] .workspace-tabs{border-bottom-color:#24394b}
+html[data-theme="dark"] .tab{color:#d3dce5}
+html[data-theme="dark"] .tab:hover{background:#0d2232;color:#fff}
+html[data-theme="dark"] .tab.is-active{color:#fff;border-bottom-color:#27d4ed}
+html[data-theme="dark"] .demo-notice{background:#07334a;border-color:#09526e;color:#e2eef6}
+html[data-theme="dark"] .upload-card,html[data-theme="dark"] .metric{background:linear-gradient(145deg,#112231,#0e1c29);border-color:#3a5265}
+html[data-theme="dark"] .single-upload-card .drop-zone{border-color:#19c4e7;background:radial-gradient(circle at 50% 50%,#07354b,#082235 64%,#0b1d2c)}
+html[data-theme="dark"] .browse-btn{background:#0b1d2b;border-color:#1dd2f2;color:#f4f8fb}
+html[data-theme="dark"] .browse-btn:hover{background:#103047;border-color:#62def4}
+html[data-theme="dark"] .metric strong{color:#f6f9fc}
+html[data-theme="dark"] .metric:last-child strong{color:#27dfbb}
+@media(max-width:900px){.topbar{height:auto;min-height:78px;padding:10px 16px}.topbar .brand{font-size:17px}.app-shell{padding:0 16px 48px}.workspace-tabs{margin-bottom:24px}.metric{min-height:124px}}
+@media(max-width:600px){.topbar{min-height:68px}.topbar .brand{gap:8px;font-size:14px}.topbar .account-identity{min-height:40px;padding:4px}.account-copy,.account-caret{display:none}.topbar .theme-toggle,.topbar .btn-secondary{min-height:40px;padding-inline:10px}.workspace-tabs,.tab{height:58px}.section-heading h1{font-size:22px}.single-upload-card .drop-zone{min-height:210px}.metric-grid{grid-template-columns:1fr}.metric{min-height:108px}.site-footer{padding:24px 16px 18px}}
