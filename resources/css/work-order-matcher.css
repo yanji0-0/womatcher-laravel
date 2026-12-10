@@ -150,14 +150,15 @@ html[data-theme="dark"] body{background:radial-gradient(circle at 55% 25%,#0b273
 .topbar::before,.site-footer::before{position:absolute;z-index:-1;content:"";pointer-events:none}
 .topbar::before{inset:0 20% 0 28%;transform:skewX(-22deg);background:linear-gradient(155deg,transparent 28%,rgba(0,116,190,.7) 29% 52%,rgba(31,205,174,.78) 53% 66%,transparent 67%);opacity:.85}
 .site-footer::before{inset:-130px 25% 35px 18%;transform:rotate(5deg);background:linear-gradient(165deg,transparent 40%,rgba(0,112,190,.72) 41% 52%,rgba(38,209,177,.8) 53% 58%,transparent 59%);opacity:.85}
-.topbar{height:92px;padding:0 36px;border-bottom:0}
+.topbar{height:82px;padding:0 36px;border-bottom:0}
 .topbar .brand{gap:16px;font-size:22px}
-.topbar .account-identity{min-height:50px;padding:7px 14px 7px 8px}
-.topbar .account-avatar{width:34px;height:34px}
+.topbar .brand-logo{width:50px;height:50px}
+.topbar .account-identity{min-height:44px;padding:5px 13px 5px 7px}
+.topbar .account-avatar{width:32px;height:32px}
 .topbar .account-name{color:#062f2b;font-size:14px}
 .topbar .account-identity>.account-copy>.account-role{color:#526477}
 .topbar .account-caret{color:#526477}
-.topbar .theme-toggle,.topbar .btn-secondary{min-height:50px;border-radius:9px;padding-inline:16px;font-size:14px}
+.topbar .theme-toggle,.topbar .btn-secondary{min-height:44px;border-radius:9px;padding-inline:14px;font-size:14px}
 .app-shell{width:100%;max-width:var(--workspace-width);flex:1;padding:0 32px 72px}
 .workspace-tabs{height:74px;margin-bottom:34px;gap:10px}
 .tab{height:74px;padding:0 20px;font-size:15px}

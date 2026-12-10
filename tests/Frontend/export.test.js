@@ -138,6 +138,95 @@ test('exports unique automatic and manually confirmed pairs with ELB-only metada
     ]);
 });
 
+test('exports confirmed pairs by Sequence No. ascending', () => {
+    const rows = confirmedMatchExportRows([
+        matchedRecord({ sequence: '7654323', elb: '100000003' }),
+        matchedRecord({ sequence: '7000001', elb: '100000001' }),
+        matchedRecord({ sequence: '7654321', elb: '100000002' }),
+    ]);
+
+    assert.deepEqual(rows.map((row) => row.sequence), [
+        '7000001',
+        '7654321',
+        '7654323',
+    ]);
+});
+
+test('fills missing match metadata from the selected extracted ELB record only', () => {
+    const matches = [matchedRecord({
+        sequence: '7654321',
+        elb: '100000001',
+        sequenceMetadata: { recordIndex: 0 },
+        elbMetadata: { recordIndex: 1 },
+    })];
+    const records = [
+        {
+            woNumber: '7654321',
+            aircraftRegistration: '7295',
+            defectId: 'SEQ-DEFECT',
+            closingDate: '2026-12-01',
+            closingStation: 'CEB',
+            state: 'CLOSED',
+            esignDoc: 'SEQ-DOC',
+        },
+        {
+            woNumber: '100000001',
+            aircraftRegistration: '7295',
+            defectId: 'ELB-DEFECT',
+            closingDate: '2026-12-02',
+            closingStation: 'ILO',
+            state: 'CLOSED',
+            esignDoc: 'ELB-DOC',
+        },
+    ];
+
+    assert.deepEqual(confirmedMatchExportRows(matches, records), [{
+        sequence: '7654321',
+        elb: '100000001',
+        aircraftRegistration: '7295',
+        defectId: 'ELB-DEFECT',
+        closingDate: '2026-12-02',
+        closingStation: 'ILO',
+        state: 'CLOSED',
+        esignDoc: 'ELB-DOC',
+    }]);
+    assert.match(confirmedMatchesCsv(matches, records), /ELB-DEFECT/);
+    assert.match(confirmedMatchesCsv(matches, records), /2026-12-02/);
+    assert.match(confirmedMatchesCsv(matches, records), /CLOSED/);
+});
+
+test('does not fill ELB export metadata from the paired Sequence record', () => {
+    const matches = [matchedRecord({
+        sequence: '7654321',
+        elb: '100000001',
+        sequenceMetadata: { recordIndex: 0 },
+        elbMetadata: { recordIndex: 1 },
+    })];
+    const records = [
+        {
+            woNumber: '7654321',
+            aircraftRegistration: 'SEQUENCE-AC',
+            defectId: 'SEQUENCE-DEFECT',
+            closingDate: '2026-12-01',
+            closingStation: 'CEB',
+            state: 'CLOSED',
+            esignDoc: 'SEQUENCE-DOC',
+        },
+        { woNumber: '100000001' },
+    ];
+
+    assert.deepEqual(confirmedMatchExportRows(matches, records), [{
+        sequence: '7654321',
+        elb: '100000001',
+        aircraftRegistration: '',
+        defectId: '',
+        closingDate: '',
+        closingStation: '',
+        state: '',
+        esignDoc: '',
+    }]);
+});
+
 test('CSV export uses the exact seven-column order and preserves text safely for Excel', () => {
     const csv = confirmedMatchesCsv([
         matchedRecord({

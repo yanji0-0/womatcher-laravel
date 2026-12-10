@@ -136,19 +136,19 @@ $("#newSessionBtn").onclick=()=>openConfirm("Start new session","Clear the uploa
 $("#rerunBtn").onclick=runMatching;
 $("#matchedSearch").oninput=renderMatches;$("#reviewSearch").oninput=renderMatches;$("#reviewStatusFilter").onchange=renderMatches;$("#reviewScoreSort").onchange=renderMatches;$("#matchedSort").onchange=renderMatches;$("#recordSearch").oninput=renderRecords;$("#recordTypeFilter").onchange=renderRecords;$("#recordSort").onchange=renderRecords;
 $$("[data-result-tab]").forEach(b=>b.onclick=()=>{$$("[data-result-tab]").forEach(x=>{x.classList.toggle("is-active",x===b);x.setAttribute("aria-selected",x===b)});$$("[data-result-panel]").forEach(x=>x.classList.toggle("is-active",x.dataset.resultPanel===b.dataset.resultTab))});
-$("#exportBtn").onclick=()=>{$("#exportCount").textContent=confirmedMatchExportRows(state.matches).length;$("#exportModal").classList.add("is-open")};function closeExport(){$("#exportModal").classList.remove("is-open")}$$("[data-close-export]").forEach(b=>b.onclick=closeExport);
+$("#exportBtn").onclick=()=>{$("#exportCount").textContent=confirmedMatchExportRows(state.matches,state.records).length;$("#exportModal").classList.add("is-open")};function closeExport(){$("#exportModal").classList.remove("is-open")}$$("[data-close-export]").forEach(b=>b.onclick=closeExport);
 // Allow users to rename exports while keeping safe file extensions.
 $("#exportBtn").addEventListener("click",()=>requestAnimationFrame(()=>$("#exportFilename").focus()));
 $("#downloadCsvBtn").onclick=()=>{
-  const rows=confirmedMatchExportRows(state.matches);
-  const csv=confirmedMatchesCsv(state.matches);
+  const rows=confirmedMatchExportRows(state.matches,state.records);
+  const csv=confirmedMatchesCsv(state.matches,state.records);
   const filename=safeCsvFilename($("#exportFilename").value);
   $("#exportFilename").value=filename;
   const blob=new Blob([csv],{type:"text/csv;charset=utf-8"}),url=URL.createObjectURL(blob),a=document.createElement("a");
   a.href=url;a.download=filename;a.click();URL.revokeObjectURL(url);closeExport();toast("Export ready",`${filename} was exported with ${rows.length} confirmed pair${rows.length===1?"":"s"}.`);
 };
 $("#downloadXlsxBtn").onclick=async()=>{
-  const rows=confirmedMatchExportRows(state.matches),button=$("#downloadXlsxBtn");
+  const rows=confirmedMatchExportRows(state.matches,state.records),button=$("#downloadXlsxBtn");
   const filename=safeXlsxFilename($("#exportFilename").value);
   $("#exportFilename").value=filename;
   button.disabled=true;

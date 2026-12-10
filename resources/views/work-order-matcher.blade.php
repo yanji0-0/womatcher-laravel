@@ -131,10 +131,10 @@
         <div class="table-toolbar matches-toolbar">
           <label class="search-field"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg><input id="matchedSearch" type="search" placeholder="Search Sequence or ELB WO"></label>
           <select id="matchedSort" class="select-control" aria-label="Sort matched results">
+            <option value="score-desc">Match Score: descending</option>
+            <option value="score-asc">Match Score: ascending</option>
             <option value="sequence-asc">Sequence No.: ascending</option>
             <option value="sequence-desc">Sequence No.: descending</option>
-            <option value="score-asc">Match Score: ascending</option>
-            <option value="score-desc">Match Score: descending</option>
           </select>
         </div>
         <div class="table-container"><table class="match-table"><thead><tr><th>7-digit Sequence No.</th><th>9-digit ELB WO</th><th>Final Match Score</th><th>Action</th></tr></thead><tbody id="matchedBody"></tbody></table></div>
@@ -150,8 +150,8 @@
             <option value="rejected">Rejected</option>
           </select>
           <select id="reviewScoreSort" class="select-control" aria-label="Sort review records">
-            <option value="score-asc">Match Score: ascending</option>
             <option value="score-desc">Match Score: descending</option>
+            <option value="score-asc">Match Score: ascending</option>
             <option value="sequence-asc">Sequence No.: ascending</option>
             <option value="sequence-desc">Sequence No.: descending</option>
           </select>

@@ -51,10 +51,34 @@ export function effectiveClassification(match) {
     return 'Needs Review';
 }
 
-export function confirmedMatchExportRows(matches) {
+export function confirmedMatchExportRows(matches, records = []) {
     const sequences = new Set();
     const elbs = new Set();
     const rows = [];
+
+    const selectedRecord = (source, identifier) => {
+        const indexedRecord = Number.isInteger(source?.recordIndex)
+            ? records[source.recordIndex]
+            : null;
+
+        if ((indexedRecord?.woNumber ?? indexedRecord?.identifier) === identifier) {
+            return indexedRecord;
+        }
+
+        return records.find((record) => (
+            (record?.woNumber ?? record?.identifier) === identifier
+        ));
+    };
+
+    const firstValue = (...values) => {
+        const value = values.find((candidate) => (
+            candidate !== null
+            && candidate !== undefined
+            && String(candidate).trim() !== ''
+        ));
+
+        return String(value ?? '');
+    };
 
     for (const match of matches) {
         if (!match || match.status === 'Rejected') {
@@ -88,6 +112,8 @@ export function confirmedMatchExportRows(matches) {
             continue;
         }
 
+        const elbRecord = selectedRecord(elbSource, match.elb);
+
         if (sequences.has(match.sequence) || elbs.has(match.elb)) {
             continue;
         }
@@ -97,20 +123,32 @@ export function confirmedMatchExportRows(matches) {
         rows.push({
             sequence: match.sequence,
             elb: match.elb,
-            aircraftRegistration: String(elbSource.aircraftRegistration ?? ''),
-            defectId: String(elbSource.defectId ?? ''),
-            closingDate: String(elbSource.closingDate ?? ''),
-            closingStation: String(elbSource.closingStation ?? ''),
-            state: String(elbSource.state ?? ''),
-            esignDoc: String(elbSource.esignDoc ?? ''),
+            aircraftRegistration: firstValue(
+                elbSource.aircraftRegistration,
+                elbRecord?.aircraftRegistration,
+                elbRecord?.aircraft,
+                elbRecord?.ac,
+            ),
+            defectId: firstValue(elbSource.defectId, elbRecord?.defectId),
+            closingDate: firstValue(
+                elbSource.closingDate,
+                elbRecord?.closingDate,
+                elbRecord?.closingDateOriginal,
+            ),
+            closingStation: firstValue(elbSource.closingStation, elbRecord?.closingStation),
+            state: firstValue(elbSource.state, elbRecord?.state),
+            esignDoc: firstValue(elbSource.esignDoc, elbRecord?.esignDoc),
         });
     }
 
-    return rows;
+    return rows.sort((left, right) => (
+        left.sequence.localeCompare(right.sequence)
+        || left.elb.localeCompare(right.elb)
+    ));
 }
 
-export function confirmedMatchesCsv(matches) {
-    const rows = confirmedMatchExportRows(matches);
+export function confirmedMatchesCsv(matches, records = []) {
+    const rows = confirmedMatchExportRows(matches, records);
     const csvRows = rows.map((row) => [
         row.sequence,
         row.elb,
