@@ -227,7 +227,7 @@ test('does not fill ELB export metadata from the paired Sequence record', () => 
     }]);
 });
 
-test('CSV export uses the exact seven-column order and preserves text safely for Excel', () => {
+test('CSV export uses the exact eight-column order and preserves text safely for Excel', () => {
     const csv = confirmedMatchesCsv([
         matchedRecord({
             sequence: '0001234',
@@ -238,6 +238,7 @@ test('CSV export uses the exact seven-column order and preserves text safely for
                 closingDate: '2026-03-04',
                 closingStation: 'ILO',
                 state: 'CLOSED',
+                esignDoc: 'DOC-0001',
             },
         }),
     ]);
@@ -246,11 +247,11 @@ test('CSV export uses the exact seven-column order and preserves text safely for
     assert.equal(csv.slice(1).split('\r\n')[0], CSV_EXPORT_HEADERS.join(','));
     assert.equal(
         csv.slice(1).split('\r\n')[1],
-        '"=""0001234""","=""001234567""","=""=HYPERLINK(""""https://example.test"""",""""open"""")""","=""0000731""","=""2026-03-04""","=""ILO""","=""CLOSED"""'
+        '"=""0001234""","=""001234567""","=""=HYPERLINK(""""https://example.test"""",""""open"""")""","=""0000731""","=""2026-03-04""","=""ILO""","=""CLOSED""","=""DOC-0001"""'
     );
 });
 
-test('XLSX rows include selected ELB ESIGN DOC while CSV remains seven columns', () => {
+test('CSV and XLSX rows include selected ELB ESIGN DOC as the eighth column', () => {
     const matches = [matchedRecord({
         elbMetadata: {
             aircraftRegistration: 'RP-C001',
@@ -272,9 +273,10 @@ test('XLSX rows include selected ELB ESIGN DOC while CSV remains seven columns',
         state: 'CLOSED',
         esignDoc: '=HYPERLINK("https://example.test","open")',
     }]);
-    assert.deepEqual(XLSX_EXPORT_HEADERS, [...CSV_EXPORT_HEADERS, 'ESIGN DOC']);
+    assert.deepEqual(XLSX_EXPORT_HEADERS, CSV_EXPORT_HEADERS);
+    assert.equal(CSV_EXPORT_HEADERS.length, 8);
     assert.equal(confirmedMatchesCsv(matches).slice(1).split('\r\n')[0], CSV_EXPORT_HEADERS.join(','));
-    assert.equal(confirmedMatchesCsv(matches).slice(1).split('\r\n')[1].split(',').length, 7);
+    assert.match(confirmedMatchesCsv(matches), /HYPERLINK/);
 });
 
 test('export filename is sanitized and receives a csv extension', () => {

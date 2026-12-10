@@ -106,8 +106,8 @@ test('loads and processes real PDF and XLSX files through Laravel', async ({ bro
     const download = await downloadPromise;
     const csv = readFileSync(await download.path(), 'utf8').trim().split(/\r?\n/);
     expect(csv).toHaveLength(4);
-    expect(csv.every((row) => row.split(',').length === 7)).toBe(true);
-    expect(csv[0].replace(/^\uFEFF/, '')).toBe('7-digit Sequence No.,9-digit ELB WO,AC_REG,DEFECT_ID,CLOSING_DATE,CLOSING_STATION,STATE');
+    expect(csv.every((row) => row.split(',').length === 8)).toBe(true);
+    expect(csv[0].replace(/^\uFEFF/, '')).toBe('7-digit Sequence No.,9-digit ELB WO,AC_REG,DEFECT_ID,CLOSING_DATE,CLOSING_STATION,STATE,ESIGN DOC');
 
     await page.locator('[data-view="workspace"]').click();
     await page.locator('#resetBtn').click();

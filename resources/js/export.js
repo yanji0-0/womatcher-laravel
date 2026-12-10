@@ -8,12 +8,10 @@ export const CSV_EXPORT_HEADERS = [
     'CLOSING_DATE',
     'CLOSING_STATION',
     'STATE',
-];
-
-export const XLSX_EXPORT_HEADERS = [
-    ...CSV_EXPORT_HEADERS,
     'ESIGN DOC',
 ];
+
+export const XLSX_EXPORT_HEADERS = [...CSV_EXPORT_HEADERS];
 
 export function isManuallyConfirmed(match) {
     return Boolean(match && match.elb && (match.manuallyConfirmed === true || match.status === 'Confirmed'));
@@ -157,6 +155,7 @@ export function confirmedMatchesCsv(matches, records = []) {
         row.closingDate,
         row.closingStation,
         row.state,
+        row.esignDoc,
     ].map(toExcelCsvCell).join(','));
 
     return `\uFEFF${CSV_EXPORT_HEADERS.join(',')}\r\n${csvRows.join('\r\n')}`;
