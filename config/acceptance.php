@@ -1,0 +1,40 @@
+<?php
+
+return [
+    'max_upload_kilobytes' => (int) env('ACCEPTANCE_MAX_UPLOAD_KILOBYTES', 25 * 1024),
+    'max_uncompressed_bytes' => (int) env('ACCEPTANCE_MAX_UNCOMPRESSED_BYTES', 100 * 1024 * 1024),
+    'max_archive_entries' => (int) env('ACCEPTANCE_MAX_ARCHIVE_ENTRIES', 10000),
+    'max_worksheets' => (int) env('ACCEPTANCE_MAX_WORKSHEETS', 30),
+    'max_rows' => (int) env('ACCEPTANCE_MAX_ROWS', 250000),
+    'max_columns' => (int) env('ACCEPTANCE_MAX_COLUMNS', 250),
+    'header_scan_rows' => (int) env('ACCEPTANCE_HEADER_SCAN_ROWS', 20),
+    'sample_rows' => (int) env('ACCEPTANCE_SAMPLE_ROWS', 5),
+    'temporary_ttl_minutes' => (int) env('ACCEPTANCE_TEMPORARY_TTL_MINUTES', 120),
+    'processing_requests_per_minute' => (int) env('ACCEPTANCE_PROCESSING_REQUESTS_PER_MINUTE', 20),
+    'extraction_batch_rows' => (int) env('ACCEPTANCE_EXTRACTION_BATCH_ROWS', 500),
+    'max_extraction_rows_per_source' => (int) env('ACCEPTANCE_MAX_EXTRACTION_ROWS', 10000),
+    'max_extraction_cells' => (int) env('ACCEPTANCE_MAX_EXTRACTION_CELLS', 80000),
+    'extraction_time_budget_seconds' => (int) env('ACCEPTANCE_EXTRACTION_TIME_BUDGET_SECONDS', 25),
+    'memory_safety_bytes' => (int) env('ACCEPTANCE_MEMORY_SAFETY_BYTES', 188 * 1024 * 1024),
+    'dataset_ttl_minutes' => (int) env('ACCEPTANCE_DATASET_TTL_MINUTES', 120),
+    'preview_page_size' => (int) env('ACCEPTANCE_PREVIEW_PAGE_SIZE', 25),
+    'matching_preview_page_size' => (int) env('ACCEPTANCE_MATCHING_PREVIEW_PAGE_SIZE', 25),
+    'matching_candidate_page_size' => (int) env('ACCEPTANCE_MATCHING_CANDIDATE_PAGE_SIZE', 25),
+    'max_matching_candidates_per_aim' => (int) env('ACCEPTANCE_MAX_MATCHING_CANDIDATES_PER_AIM', 250),
+    'matching_time_budget_seconds' => (int) env('ACCEPTANCE_MATCHING_TIME_BUDGET_SECONDS', 25),
+    'lifecycle_lock_timeout_seconds' => (int) env('ACCEPTANCE_LIFECYCLE_LOCK_TIMEOUT_SECONDS', 3),
+    'aliases' => [
+        'aim' => [
+            'departure_date' => ['Dep. Date', 'Dep Date', 'Departure Date', 'Flight Date'],
+            'aircraft' => ['A/C', 'AC', 'Aircraft', 'Aircraft Registration', 'Registration', 'Tail Number'],
+            'flight_number' => ['Flight', 'Flight Number', 'Flight No', 'Flight No.'],
+        ],
+        'etl' => [
+            'acceptance_date' => ['acceptance date', 'acceptance_date', 'Date of Acceptance'],
+            'aircraft' => ['aircraft', 'A/C', 'Aircraft Registration', 'Registration', 'Tail Number'],
+            'flight_number' => ['etl_flightnumber', 'etl_flight_number', 'Flight Number', 'Flight No', 'Flight'],
+            'user_sign' => ['user sign', 'user_sign', 'UserSign', 'Accepted By'],
+            'flight_log_number' => ['flightlogno_i', 'flightlogno', 'FlightLogNo', 'Flight Log No', 'Flight Log Number'],
+        ],
+    ],
+];

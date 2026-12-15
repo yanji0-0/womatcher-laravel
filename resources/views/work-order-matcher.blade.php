@@ -16,10 +16,11 @@
 </head>
 <body data-extract-url="{{ route('extractions.store') }}" data-match-url="{{ route('matches.store') }}" data-export-xlsx-url="{{ route('matches.export.xlsx') }}">
   <header class="topbar">
-    <a class="brand" href="#" aria-label="Work Order Matcher home">
+    <a class="brand" href="{{ route('dashboard') }}" aria-label="Matching tools overview">
       <img class="brand-logo" src="{{ asset('images/project-logo-tpj.png') }}" alt="" aria-hidden="true">
       <span>Work Order Matcher</span>
     </a>
+    <x-platform-nav />
     <div class="topbar-actions">
       <div class="account-controls">
         <details class="account-menu">

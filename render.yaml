@@ -49,6 +49,28 @@ services:
         value: "5000"
       - key: WOM_PROCESSING_REQUESTS_PER_MINUTE
         value: "30"
+      - key: ACCEPTANCE_MAX_UPLOAD_KILOBYTES
+        value: "25600"
+      - key: ACCEPTANCE_TEMPORARY_TTL_MINUTES
+        value: "120"
+      - key: ACCEPTANCE_PROCESSING_REQUESTS_PER_MINUTE
+        value: "20"
+      - key: ACCEPTANCE_EXTRACTION_BATCH_ROWS
+        value: "500"
+      - key: ACCEPTANCE_MAX_EXTRACTION_ROWS
+        value: "10000"
+      - key: ACCEPTANCE_MAX_EXTRACTION_CELLS
+        value: "80000"
+      - key: ACCEPTANCE_EXTRACTION_TIME_BUDGET_SECONDS
+        value: "25"
+      - key: ACCEPTANCE_MEMORY_SAFETY_BYTES
+        value: "197132288"
+      - key: ACCEPTANCE_DATASET_TTL_MINUTES
+        value: "120"
+      - key: ACCEPTANCE_MAX_MATCHING_CANDIDATES_PER_AIM
+        value: "250"
+      - key: ACCEPTANCE_MATCHING_TIME_BUDGET_SECONDS
+        value: "25"
       - key: PHP_UPLOAD_MAX_FILE_SIZE
         value: 25M
       - key: PHP_POST_MAX_SIZE
