@@ -569,7 +569,7 @@ class MatchingService
                 (string) $record['header'],
                 (string) $record['text'],
                 (string) $record['description'],
-            ]));
+            ]), (string) $record['identifier']);
             $record['_references'] = [];
             $record['_referenceFields'] = [];
             $referenceFields = ['header' => (string) $record['header'], 'text' => (string) $record['text']];
@@ -837,11 +837,45 @@ class MatchingService
     }
 
     /** @return array<int, string> */
-    private function woReferences(string $text): array
+    private function woReferences(string $text, string $ownIdentifier = ''): array
     {
-        preg_match_all('/\bWO(?:\s*(?:NO\.?|NUMBER|#))?\s*[:#-]?\s*(\d{7,9})\b/i', $text, $matches);
+        $references = [];
+        $ownNormalized = mb_strtoupper(trim($ownIdentifier), 'UTF-8');
 
-        return array_values(array_unique($matches[1] ?? []));
+        $addReference = static function (string $candidate) use (&$references, $ownNormalized): void {
+            $normalized = mb_strtoupper(trim($candidate), 'UTF-8');
+            if ($normalized === '' || $normalized === $ownNormalized) {
+                return;
+            }
+            // Exclude YYYYMMDD date-like 8-digit numbers.
+            if (preg_match('/^(?:19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])$/', $normalized) === 1) {
+                return;
+            }
+            $references[$normalized] = $normalized;
+        };
+
+        // Prefixed references: WO, W.O., W/O, JO, J.O. with optional NO./NUMBER/# and punctuation.
+        if (preg_match_all('/\b(?:W\.?\s*\/?\s*O\.?|J\.?\s*\/?\s*O\.?)\s*(?:NO\.?|NUMBER|#)?\s*[:#-]?\s*([A-Z]{0,4}\d{5,9}|\d{7,9})\b/i', $text, $prefixedMatches)) {
+            foreach ($prefixedMatches[1] as $match) {
+                $addReference($match);
+            }
+        }
+
+        // Standalone alphanumeric references (e.g. JO018648).
+        if (preg_match_all('/(?<![A-Z0-9-])([A-Z]{2,4}\d{5,9})(?![A-Z0-9-])/i', $text, $alphaMatches)) {
+            foreach ($alphaMatches[1] as $match) {
+                $addReference($match);
+            }
+        }
+
+        // Standalone 7-9 digit numeric references (preserving leading zeros).
+        if (preg_match_all('/(?<![\d-])(\d{7,9})(?![\d-])/', $text, $numericMatches)) {
+            foreach ($numericMatches[1] as $match) {
+                $addReference($match);
+            }
+        }
+
+        return array_values($references);
     }
 
     private function referenceData(): WorkOrderReferenceService
