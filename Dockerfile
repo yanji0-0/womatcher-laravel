@@ -20,8 +20,15 @@ FROM ${PHP_IMAGE} AS php-base
 USER root
 RUN install-php-extensions gd mbstring zip
 RUN apt-get update \
-    && apt-get install --yes --no-install-recommends --only-upgrade libzstd1 \
+    && apt-get install --yes --no-install-recommends --only-upgrade \
+        libzstd1 \
+        linux-libc-dev \
+        login.defs \
+        passwd \
     && dpkg --compare-versions "$(dpkg-query --show --showformat='${Version}' libzstd1)" ge '1.5.7+dfsg-1+deb13u1' \
+    && dpkg --compare-versions "$(dpkg-query --show --showformat='${Version}' linux-libc-dev)" ge '6.12.122-1' \
+    && dpkg --compare-versions "$(dpkg-query --show --showformat='${Version}' login.defs)" ge '1:4.17.5-0+deb13u1' \
+    && dpkg --compare-versions "$(dpkg-query --show --showformat='${Version}' passwd)" ge '1:4.17.5-0+deb13u1' \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /var/www/html
