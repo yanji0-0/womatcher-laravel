@@ -172,9 +172,10 @@ class ExtractionServiceTest extends TestCase
     public function test_extracts_renamed_reordered_and_sparse_spreadsheets(array $headers, array $order, bool $sparse): void
     {
         $path = $this->spreadsheetFixture($headers, $order, true, $sparse);
+        $references = new WorkOrderReferenceService(dirname(__DIR__, 2).DIRECTORY_SEPARATOR.'Fixtures'.DIRECTORY_SEPARATOR.'reference-data.json');
 
         try {
-            [$records, $diagnostics] = (new ExtractionService)->extractXlsx($path);
+            [$records, $diagnostics] = (new ExtractionService($references))->extractXlsx($path);
         } finally {
             unlink($path);
         }
