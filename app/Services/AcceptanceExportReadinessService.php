@@ -39,10 +39,14 @@ class AcceptanceExportReadinessService
     /** @return array<string, mixed> */
     private function read(PDO $database, int $page, int $size): array
     {
-        $runId = $database->query('SELECT current_run_id FROM matching_state WHERE id=1')->fetchColumn();
-        if (! is_string($runId) || $runId === '') {
+        $run = $database->query('SELECT matching_runs.run_id,matching_runs.rule_version FROM matching_state JOIN matching_runs ON matching_runs.run_id=matching_state.current_run_id WHERE matching_state.id=1 AND matching_runs.status="complete"')->fetch();
+        if (! is_array($run)) {
             throw new RuntimeException('A completed current matching run is required.');
         }
+        if ($run['rule_version'] !== AcceptanceMatchingService::RULE_VERSION) {
+            throw new InvalidArgumentException(AcceptanceMatchingService::POLICY_RERUN_MESSAGE);
+        }
+        $runId = $run['run_id'];
 
         $assignmentSql = <<<'SQL'
             SELECT mr.result_id,mr.aim_record_id,mr.selected_etl_record_id etl_record_id,mr.aim_original_json, mr.selected_etl_original_json etl_original_json

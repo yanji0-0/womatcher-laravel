@@ -9,7 +9,7 @@ use Tests\TestCase;
 
 class AcceptanceMatchingServiceTest extends TestCase
 {
-    public function test_applies_calendar_boundaries_aircraft_and_primary_key_rules(): void
+    public function test_uses_flight_number_and_aircraft_without_date_restrictions(): void
     {
         Storage::fake('local');
         $dataset = $this->dataset();
@@ -17,17 +17,17 @@ class AcceptanceMatchingServiceTest extends TestCase
         $result = app(AcceptanceMatchingService::class)->match($dataset);
 
         $this->assertSame(6, $result['summary']['total_aim']);
-        $this->assertSame(1, $result['summary']['matched']);
-        $this->assertSame(2, $result['summary']['needs_review']);
-        $this->assertSame(3, $result['summary']['unmatched']);
+        $this->assertSame(4, $result['summary']['matched']);
+        $this->assertSame(0, $result['summary']['needs_review']);
+        $this->assertSame(2, $result['summary']['unmatched']);
         $results = app(AcceptanceMatchingService::class)->results($dataset, 1, '', 'all')['data'];
         $byFlight = collect($results)->keyBy(fn (array $row): string => $row['aim']['normalized']['flight_number']);
-        $this->assertSame(['date_difference_one_day'], $byFlight['5J101']['reasons']);
+        $this->assertSame('matched', $byFlight['5J101']['classification']);
         $this->assertSame('matched', $byFlight['5J102']['classification']);
-        $this->assertContains('missing_aircraft', $byFlight['5J103']['reasons']);
-        $this->assertSame(['date_outside_allowed_window'], $byFlight['5J104']['reasons']);
-        $this->assertSame(['no_exact_flight_candidate'], $byFlight['5J105']['reasons']);
-        $this->assertSame(['invalid_aim_record', 'insufficient_matching_information'], $byFlight['5J106']['reasons']);
+        $this->assertSame(['invalid_aim_record', 'insufficient_matching_information'], $byFlight['5J103']['reasons']);
+        $this->assertSame('matched', $byFlight['5J104']['classification']);
+        $this->assertSame(['no_exact_composite_candidate'], $byFlight['5J105']['reasons']);
+        $this->assertSame('matched', $byFlight['5J106']['classification']);
     }
 
     /** @return array<string, mixed> */
@@ -47,7 +47,7 @@ class AcceptanceMatchingServiceTest extends TestCase
         $this->insert($database, 'e4', 'etl', 5, '2026-06-03', 'RP-C104', '5J104');
         $this->insert($database, 'a5', 'aim', 6, '2026-06-01', 'RP-C105', '5J105');
         $this->insert($database, 'e5', 'etl', 6, '2026-06-01', 'RP-C105', '5J999');
-        $this->insert($database, 'a6', 'aim', 7, '2026-06-01', 'RP-C106', '5J106', 'invalid');
+        $this->insert($database, 'a6', 'aim', 7, 'not-a-date', 'RP-C106', '5J106', 'warning');
         $this->insert($database, 'e6', 'etl', 7, '2026-06-01', 'RP-C106', '5J106');
         $database = null;
 
@@ -62,7 +62,7 @@ class AcceptanceMatchingServiceTest extends TestCase
             $values += ['user_sign' => 'SYNTHETIC', 'flight_log_number' => $id];
         }
         $issues = match ($status) {
-            'warning' => [['code' => 'missing_aircraft', 'field' => 'aircraft', 'severity' => 'warning', 'message' => 'Aircraft is missing.']],
+            'warning' => [['code' => $aircraft === null ? 'missing_aircraft' : 'invalid_date', 'field' => $aircraft === null ? 'aircraft' : $dateField, 'severity' => 'warning', 'message' => 'Synthetic warning.']],
             'invalid' => [['code' => 'invalid_date', 'field' => $dateField, 'severity' => 'error', 'message' => 'The date is invalid.']],
             default => [],
         };

@@ -48,7 +48,7 @@ class ExtractionControllerTest extends TestCase
             ->assertJsonPath('ok', true)
             ->assertJsonPath('diagnostics.fileType', 'xlsx')
             ->assertJsonPath('diagnostics.referenceData.status', 'AVAILABLE')
-            ->assertJsonPath('diagnostics.referenceData.closingStations.count', 4)
+            ->assertJsonPath('diagnostics.referenceData.closingStations.count', 7)
             ->assertJsonPath('diagnostics.parsedRows', 6)
             ->assertJsonPath('records.0.identifier', '7654321')
             ->assertJsonPath('records.0.aircraft', 'RP-C123')

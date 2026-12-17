@@ -9,12 +9,12 @@ class AcceptanceMappingService
     {
         return $role === 'aim'
             ? [
-                'departure_date' => ['label' => 'Dep. Date', 'required' => true],
+                'departure_date' => ['label' => 'Dep. Date', 'required' => false],
                 'aircraft' => ['label' => 'A/C', 'required' => true],
                 'flight_number' => ['label' => 'Flight', 'required' => true],
             ]
             : [
-                'acceptance_date' => ['label' => 'Acceptance Date', 'required' => true],
+                'acceptance_date' => ['label' => 'Acceptance Date', 'required' => false],
                 'aircraft' => ['label' => 'Aircraft', 'required' => true],
                 'flight_number' => ['label' => 'Flight Number', 'required' => true],
                 'user_sign' => ['label' => 'User Sign', 'required' => true],
@@ -58,9 +58,11 @@ class AcceptanceMappingService
     public function validate(string $role, array $mappings, array $availableColumns): array
     {
         $errors = [];
-        foreach (array_keys($this->fields($role)) as $field) {
+        foreach ($this->fields($role) as $field => $definition) {
             if (! isset($mappings[$field]) || $mappings[$field] === '') {
-                $errors["{$role}.columns.{$field}"][] = 'Select a source column for this required field.';
+                if ($definition['required']) {
+                    $errors["{$role}.columns.{$field}"][] = 'Select a source column for this required field.';
+                }
             } elseif (! in_array($mappings[$field], $availableColumns, true)) {
                 $errors["{$role}.columns.{$field}"][] = 'The selected source column is not available for the current worksheet and header row.';
             }

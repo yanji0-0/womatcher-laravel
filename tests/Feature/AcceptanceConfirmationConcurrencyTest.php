@@ -23,7 +23,7 @@ class AcceptanceConfirmationConcurrencyTest extends TestCase
 
     public function test_independent_processes_cannot_assign_duplicate_nonblank_flight_logs(): void
     {
-        $dataset = $this->datasetFor([['aim-1', 'aim', 2, '5J001', '2026-12-10', ''], ['aim-2', 'aim', 3, '5J002', '2026-12-10', ''], ['etl-1', 'etl', 2, '5J001', '2026-12-11', '0000001'], ['etl-2', 'etl', 3, '5J002', '2026-12-11', '0000001']], 'duplicate-log');
+        $dataset = $this->datasetFor([['aim-1', 'aim', 2, '5J001', '2026-12-10', ''], ['aim-2', 'aim', 3, '5J002', '2026-12-10', ''], ['etl-1', 'etl', 2, '5J001', '2026-12-11', '0000001'], ['etl-1b', 'etl', 4, '5J001', '2036-12-11', '0000011'], ['etl-2', 'etl', 3, '5J002', '2026-12-11', '0000001'], ['etl-2b', 'etl', 5, '5J002', '2036-12-11', '0000012']], 'duplicate-log');
         $service = app(AcceptanceMatchingService::class);
         $run = $service->match($dataset);
         $results = $service->results($dataset, 1, '', 'needs_review')['data'];
@@ -35,7 +35,7 @@ class AcceptanceConfirmationConcurrencyTest extends TestCase
 
     public function test_independent_processes_handle_an_identical_confirmation_idempotently(): void
     {
-        $dataset = $this->datasetFor([['aim-1', 'aim', 2, '5J001', '2026-12-10', ''], ['etl-1', 'etl', 2, '5J001', '2026-12-11', '0000001']], 'identical');
+        $dataset = $this->datasetFor([['aim-1', 'aim', 2, '5J001', '2026-12-10', ''], ['etl-1', 'etl', 2, '5J001', '2026-12-11', '0000001'], ['etl-2', 'etl', 3, '5J001', '2036-12-11', '0000002']], 'identical');
         $service = app(AcceptanceMatchingService::class);
         $run = $service->match($dataset);
         $result = $service->results($dataset, 1, '', 'needs_review')['data'][0];

@@ -84,6 +84,7 @@ const fieldDefinitions = {
     aim: { departure_date: 'Dep. Date', aircraft: 'A/C', flight_number: 'Flight' },
     etl: { acceptance_date: 'Acceptance Date', aircraft: 'Aircraft', flight_number: 'Flight Number', user_sign: 'User Sign', flight_log_number: 'FlightLogNo' },
 };
+const optionalAcceptanceFields = new Set(['aim.departure_date', 'etl.acceptance_date']);
 
 const phaseBadge = document.querySelector('.acceptance-hero .phase-badge');
 if (phaseBadge) phaseBadge.textContent = 'Phase 06 · Secure export';
@@ -98,6 +99,46 @@ document.querySelectorAll('.foundation-notice').forEach((notice) => {
 });
 const exportAction = document.querySelector('#acceptanceExportAction');
 if (exportAction) document.querySelector('#matchingWorkspace')?.append(exportAction);
+const acceptanceWorkspaceTabs = [...document.querySelectorAll('[data-acceptance-view]')];
+const acceptanceRecordCountTab = document.querySelector('#acceptanceRecordCountTab');
+const acceptanceMatchCountTab = document.querySelector('#acceptanceMatchCountTab');
+const datasetSummary = document.querySelector('#datasetSummary');
+
+function setAcceptanceWorkspaceTab(view) {
+    acceptanceWorkspaceTabs.forEach(tab => {
+        const active = tab.dataset.acceptanceView === view;
+        tab.classList.toggle('is-active', active);
+        if (active) tab.setAttribute('aria-current', 'page'); else tab.removeAttribute('aria-current');
+    });
+}
+
+function updateAcceptanceRecordCount() {
+    if (! acceptanceRecordCountTab || ! datasetSummary) return;
+    acceptanceRecordCountTab.textContent = [...datasetSummary.querySelectorAll('article span')]
+        .reduce((total, label) => total + Number.parseInt(label.textContent, 10), 0);
+}
+
+acceptanceWorkspaceTabs.forEach(tab => tab.addEventListener('click', () => {
+    const target = tab.dataset.acceptanceView === 'records'
+        ? document.querySelector('#datasetWorkspace')
+        : tab.dataset.acceptanceView === 'matches'
+            ? document.querySelector('#matchingWorkspace')
+            : document.querySelector('#workspaceBootstrapStatus');
+    if (! target || target.hidden) return;
+    setAcceptanceWorkspaceTab(tab.dataset.acceptanceView);
+    target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}));
+
+if (datasetSummary) new MutationObserver(updateAcceptanceRecordCount).observe(datasetSummary, { childList: true, subtree: true });
+const datasetWorkspace = document.querySelector('#datasetWorkspace');
+const matchingWorkspace = document.querySelector('#matchingWorkspace');
+const workspaceVisibilityObserver = new MutationObserver(() => {
+    if (matchingWorkspace && ! matchingWorkspace.hidden) setAcceptanceWorkspaceTab('matches');
+    else if (datasetWorkspace && ! datasetWorkspace.hidden) setAcceptanceWorkspaceTab('records');
+    else setAcceptanceWorkspaceTab('workspace');
+});
+if (datasetWorkspace) workspaceVisibilityObserver.observe(datasetWorkspace, { attributes: true, attributeFilter: ['hidden'] });
+if (matchingWorkspace) workspaceVisibilityObserver.observe(matchingWorkspace, { attributes: true, attributeFilter: ['hidden'] });
 
 function setWorkspaceControlsDisabled(disabled) {
     document.querySelectorAll('[data-workbook-input], input[name="acceptanceUploadMode"]').forEach(control => { control.disabled = disabled; });
@@ -139,10 +180,10 @@ function sourceSection(role) {
     const sheetOptions = source.workbook.worksheets.map(sheet => `<option value="${escapeHtml(sheet.id)}" ${sheet.id === source.worksheet.id ? 'selected' : ''}>${escapeHtml(sheet.name)} · ${sheet.rows} rows</option>`).join('');
     const columnOptions = field => `<option value="">Select a source column</option>${source.columns.map(column => `<option value="${escapeHtml(column.reference)}" ${source.mappings[field] === column.reference ? 'selected' : ''}>${escapeHtml(column.label)}</option>`).join('')}`;
     const sampleFor = reference => source.samples.map(row => row.values[reference]).find(value => value !== '') || '—';
-    const mappingRows = Object.entries(fieldDefinitions[role]).map(([field, label]) => `<tr><th scope="row">${escapeHtml(label)} <span aria-label="required">*</span></th><td><select class="select-control mapping-select" data-role="${role}" data-field="${field}">${columnOptions(field)}</select></td><td data-sample-for="${field}">${escapeHtml(sampleFor(source.mappings[field]))}</td><td>${source.ambiguous_mappings[field] ? 'Ambiguous' : (source.mappings[field] ? 'Mapped' : 'Required')}</td></tr>`).join('');
+    const mappingRows = Object.entries(fieldDefinitions[role]).map(([field, label]) => { const optional = optionalAcceptanceFields.has(`${role}.${field}`); return `<tr><th scope="row">${escapeHtml(label)} ${optional ? '<span>(informational)</span>' : '<span aria-label="required">*</span>'}</th><td><select class="select-control mapping-select" data-role="${role}" data-field="${field}">${columnOptions(field)}</select></td><td data-sample-for="${field}">${escapeHtml(sampleFor(source.mappings[field]))}</td><td>${source.ambiguous_mappings[field] ? 'Ambiguous' : (source.mappings[field] ? 'Mapped' : (optional ? 'Optional' : 'Required'))}</td></tr>`; }).join('');
     const sampleHeaders = source.columns.map(column => `<th>${escapeHtml(column.label)}</th>`).join('');
     const sampleRows = source.samples.map(row => `<tr><th>${row.row}</th>${source.columns.map(column => `<td>${escapeHtml(row.values[column.reference])}</td>`).join('')}</tr>`).join('');
-    return `<article class="mapping-section" data-source-role="${role}"><div class="mapping-section-header"><div><p class="eyebrow">${role.toUpperCase()} source</p><h3>${escapeHtml(source.workbook.original_name)}</h3></div><span>${Object.values(source.mappings).filter(Boolean).length} / ${Object.keys(fieldDefinitions[role]).length} mapped</span></div><div class="mapping-controls"><label>Worksheet<select class="select-control worksheet-select" data-role="${role}">${sheetOptions}</select></label><label>Header row<input class="select-control header-row-input" data-role="${role}" type="number" min="1" max="250000" value="${source.header_row || ''}"></label></div><div class="mapping-table-wrap"><table class="mapping-table"><thead><tr><th>Required field</th><th>Source column</th><th>Sample value</th><th>Status</th></tr></thead><tbody>${mappingRows}</tbody></table></div><details class="raw-sample"><summary>Raw worksheet sample (${source.samples.length} rows)</summary><div class="raw-sample-scroll"><table><thead><tr><th>Row</th>${sampleHeaders}</tr></thead><tbody>${sampleRows}</tbody></table></div></details></article>`;
+    return `<article class="mapping-section" data-source-role="${role}"><div class="mapping-section-header"><div><p class="eyebrow">${role.toUpperCase()} source</p><h3>${escapeHtml(source.workbook.original_name)}</h3></div><span>${Object.values(source.mappings).filter(Boolean).length} / ${Object.keys(fieldDefinitions[role]).length} mapped</span></div><div class="mapping-controls"><label>Worksheet<select class="select-control worksheet-select" data-role="${role}">${sheetOptions}</select></label><label>Header row<input class="select-control header-row-input" data-role="${role}" type="number" min="1" max="250000" value="${source.header_row || ''}"></label></div><div class="mapping-table-wrap"><table class="mapping-table"><thead><tr><th>Field</th><th>Source column</th><th>Sample value</th><th>Status</th></tr></thead><tbody>${mappingRows}</tbody></table></div><details class="raw-sample"><summary>Raw worksheet sample (${source.samples.length} rows)</summary><div class="raw-sample-scroll"><table><thead><tr><th>Row</th>${sampleHeaders}</tr></thead><tbody>${sampleRows}</tbody></table></div></details></article>`;
 }
 
 function renderMappings() {
@@ -343,6 +384,7 @@ document.querySelector('#datasetStatus')?.addEventListener('change',()=>loadData
 document.querySelector('#datasetDuplicate')?.addEventListener('change',()=>loadDatasetPage(1).catch(showError));
 
 function renderMatchingSummary(summary) {
+    if (acceptanceMatchCountTab) acceptanceMatchCountTab.textContent = summary.total_aim;
     document.querySelector('#matchingSummary').innerHTML = [
         ['Total AIM', summary.total_aim, 'total'], ['Total ETL', summary.total_etl, 'total'], ['Matched', summary.matched, 'matched'],
         ['Automatic', summary.automatically_matched ?? summary.matched, 'matched'], ['Manually Confirmed', summary.manually_confirmed ?? 0, 'matched'], ['Needs Review', summary.needs_review, 'needs-review'], ['Unmatched', summary.unmatched, 'unmatched'],
@@ -421,7 +463,7 @@ async function inspectMatchingResult(identifier, candidatePage = 1, preserveSele
     const refreshedSelection = candidateResponse.candidates.data.find(candidate => candidate.etl_record_id === matchingState.selectedCandidate?.etl_record_id);
     if (refreshedSelection) matchingState.selectedCandidate = refreshedSelection;
     const result = detail.result; const inspector = document.querySelector('#matchingInspector');
-    const candidates = candidateResponse.candidates.data.map(candidate => `<li><strong>${escapeHtml(candidate.normalized.flight_number || '—')}</strong> · ${escapeHtml(candidate.normalized.acceptance_date || '—')} · ${escapeHtml(candidate.normalized.aircraft || '—')} · ${candidate.date_difference.signed_days} day(s) · ${escapeHtml(candidate.aircraft_comparison)} · <span>${candidate.available ? 'Available' : escapeHtml(candidate.blocking_reason)}</span></li>`).join('') || '<li>No eligible ETL candidates.</li>';
+    const candidates = candidateResponse.candidates.data.map(candidate => `<li><strong>${escapeHtml(candidate.normalized.flight_number || '—')}</strong> · ${escapeHtml(candidate.normalized.acceptance_date || '—')} · ${escapeHtml(candidate.normalized.aircraft || '—')} · Date ${candidate.date_difference === null ? 'informational / unavailable' : `${candidate.date_difference.signed_days} day(s) apart`} · <span>${candidate.available ? 'Available' : escapeHtml(candidate.blocking_reason)}</span></li>`).join('') || '<li>No eligible ETL candidates.</li>';
     inspector.hidden = false; inspector.innerHTML = `<div class="record-inspector-header"><h3>${escapeHtml(result.classification.replace('_', ' '))}: ${escapeHtml(result.aim.normalized.flight_number || '—')}</h3><button class="btn btn-secondary" type="button" data-close-match-inspector>Close</button></div><p>${escapeHtml(result.explanation)}</p><div class="record-value-grid"><section><h4>AIM source</h4><pre>${escapeHtml(JSON.stringify(result.aim, null, 2))}</pre></section><section><h4>Automatic ETL assignment</h4><pre>${escapeHtml(JSON.stringify(result.selected_etl, null, 2))}</pre></section></div><h4>Classification reasons</h4><ul>${result.reasons.map(reason => `<li>${escapeHtml(reason)}</li>`).join('')}</ul><h4>Eligible ETL candidates (${candidateResponse.candidates.total})</h4><ul>${candidates}</ul>`;
     if (result.confirmation) {
         const provenance = document.createElement('section');
@@ -432,7 +474,7 @@ async function inspectMatchingResult(identifier, candidatePage = 1, preserveSele
     if (result.classification === 'needs_review') {
         const review = document.createElement('section');
         review.className = 'manual-review-panel';
-        review.innerHTML = `<h4>Select one candidate</h4><div class="review-candidate-list">${candidateResponse.candidates.data.map(candidate => `<label class="review-candidate"><input type="radio" name="reviewCandidate" value="${escapeHtml(candidate.etl_record_id)}" ${candidate.available ? '' : 'disabled'}><span><strong>${escapeHtml(candidate.normalized.flight_number)}</strong> · ${escapeHtml(candidate.normalized.acceptance_date)} · ${escapeHtml(candidate.normalized.aircraft || '—')}<small>${candidate.date_difference.signed_days} day(s) · ${escapeHtml(candidate.aircraft_comparison)} · User Sign: ${escapeHtml(candidate.original.user_sign || '—')} · FlightLogNo: ${escapeHtml(candidate.original.flight_log_number || '—')} · ${candidate.available ? 'Available' : escapeHtml(candidate.blocking_reason)}</small></span></label>`).join('')}</div><label class="review-note">Reviewer note (optional)<textarea maxlength="500"></textarea></label><button class="btn btn-primary" type="button" disabled>Confirm Match</button>`;
+        review.innerHTML = `<h4>Select one candidate</h4><div class="review-candidate-list">${candidateResponse.candidates.data.map(candidate => `<label class="review-candidate"><input type="radio" name="reviewCandidate" value="${escapeHtml(candidate.etl_record_id)}" ${candidate.available ? '' : 'disabled'}><span><strong>${escapeHtml(candidate.normalized.flight_number)}</strong> · ${escapeHtml(candidate.normalized.acceptance_date || '—')} · ${escapeHtml(candidate.normalized.aircraft || '—')}<small>Date: ${candidate.date_difference === null ? 'informational / unavailable' : `${candidate.date_difference.signed_days} day(s) apart`} · Aircraft: exact · User Sign: ${escapeHtml(candidate.original.user_sign || '—')} · FlightLogNo: ${escapeHtml(candidate.original.flight_log_number || '—')} · ${candidate.available ? 'Available' : escapeHtml(candidate.blocking_reason)}</small></span></label>`).join('')}</div><label class="review-note">Reviewer note (optional)<textarea maxlength="500"></textarea></label><button class="btn btn-primary" type="button" disabled>Confirm Match</button>`;
         inspector.append(review);
         review.insertAdjacentHTML('afterbegin', `<div class="selected-candidate-summary">${matchingState.selectedCandidate ? `${matchingState.selectedCandidate.available ? 'Selected' : 'Selection unavailable'}: ${escapeHtml(matchingState.selectedCandidate.normalized.flight_number)} · ETL row ${matchingState.selectedCandidate.source.row_number}${matchingState.selectedCandidate.available ? '' : ` · ${escapeHtml(matchingState.selectedCandidate.blocking_reason)}`} <button class="action-link" data-clear-candidate type="button">Clear</button>` : 'No candidate selected.'}</div>`);
         review.querySelector(`input[value="${CSS.escape(matchingState.selectedCandidate?.etl_record_id || '')}"]`)?.setAttribute('checked', 'checked');
@@ -450,7 +492,7 @@ async function inspectMatchingResult(identifier, candidatePage = 1, preserveSele
             const dialog = document.querySelector('#acceptanceConfirmDialog');
             const dialogSubmit = document.querySelector('#acceptanceConfirmSubmit');
             const dialogError = document.querySelector('#acceptanceConfirmError');
-            document.querySelector('#acceptanceConfirmComparison').innerHTML = `<div class="record-value-grid"><section><h3>AIM Record</h3><dl><dt>Dep. Date</dt><dd>${escapeHtml(result.aim.original.departure_date || '—')}</dd><dt>A/C</dt><dd>${escapeHtml(result.aim.original.aircraft || '—')}</dd><dt>Flight</dt><dd>${escapeHtml(result.aim.original.flight_number || '—')}</dd><dt>Source row</dt><dd>${result.aim.source.row_number}</dd></dl></section><section><h3>Selected ETL Record</h3><dl><dt>Acceptance Date</dt><dd>${escapeHtml(candidate.original.acceptance_date || '—')}</dd><dt>Aircraft</dt><dd>${escapeHtml(candidate.original.aircraft || '—')}</dd><dt>Flight Number</dt><dd>${escapeHtml(candidate.original.flight_number || '—')}</dd><dt>Source row</dt><dd>${candidate.source.row_number}</dd><dt>User Sign</dt><dd>${escapeHtml(candidate.original.user_sign || '—')}</dd><dt>FlightLogNo</dt><dd>${escapeHtml(candidate.original.flight_log_number || '—')}</dd></dl></section></div><p>Date difference: ${candidate.date_difference.signed_days} day(s) · Aircraft: ${escapeHtml(candidate.aircraft_comparison)} · ${candidate.available ? 'Available' : escapeHtml(candidate.blocking_reason)}</p>`;
+            document.querySelector('#acceptanceConfirmComparison').innerHTML = `<div class="record-value-grid"><section><h3>AIM Record</h3><dl><dt>Dep. Date (informational)</dt><dd>${escapeHtml(result.aim.original.departure_date || '—')}</dd><dt>A/C (primary)</dt><dd>${escapeHtml(result.aim.original.aircraft || '—')}</dd><dt>Flight (primary)</dt><dd>${escapeHtml(result.aim.original.flight_number || '—')}</dd><dt>Source row</dt><dd>${result.aim.source.row_number}</dd></dl></section><section><h3>Selected ETL Record</h3><dl><dt>Acceptance Date (informational)</dt><dd>${escapeHtml(candidate.original.acceptance_date || '—')}</dd><dt>Aircraft (primary)</dt><dd>${escapeHtml(candidate.original.aircraft || '—')}</dd><dt>Flight Number (primary)</dt><dd>${escapeHtml(candidate.original.flight_number || '—')}</dd><dt>Source row</dt><dd>${candidate.source.row_number}</dd><dt>User Sign</dt><dd>${escapeHtml(candidate.original.user_sign || '—')}</dd><dt>FlightLogNo</dt><dd>${escapeHtml(candidate.original.flight_log_number || '—')}</dd></dl></section></div><p>Date: informational only${candidate.date_difference === null ? '' : ` (${candidate.date_difference.signed_days} day(s) apart)`} · Aircraft: exact · ${candidate.available ? 'Available' : escapeHtml(candidate.blocking_reason)}</p>`;
             dialogError.hidden = true;
             openAccessibleDialog(dialog);
             dialogSubmit.onclick = async () => {
@@ -538,9 +580,22 @@ async function restoreAcceptanceWorkspace() {
             await loadDatasetPage(1);
         }
         if (workspace.matching) {
+            matchingState.runId = workspace.matching.run_id;
+            matchingState.hasManualConfirmations = workspace.matching.has_manual_confirmations;
+            matchingState.confirmationCount = workspace.matching.manual_confirmation_count;
+            matchingState.reviewStateRevision = workspace.matching.review_state_revision;
             renderMatchingSummary(workspace.matching.summary);
             document.querySelector('#matchingRunStatus').textContent = `${workspace.matching.rule_version} Â· ${workspace.matching.duration_ms} ms`;
-            await loadMatchingPage(1);
+            if (workspace.matching.requires_rerun) {
+                document.querySelector('#matchingBody').innerHTML = '<tr><td colspan="6">This matching run uses an earlier policy. Restart matching before viewing, confirming, or exporting results.</td></tr>';
+                document.querySelector('#matchingPagination').innerHTML = '';
+                document.querySelector('#acceptanceExportBtn').disabled = true;
+                mappingStatus.hidden = false;
+                mappingStatus.classList.add('is-error');
+                mappingStatus.textContent = 'This matching run uses an earlier policy. Restart matching to apply Flight Number and Aircraft policy V2.';
+            } else {
+                await loadMatchingPage(1);
+            }
         }
         status.textContent = workspace.recovery?.message || (workspace.stage === 'empty' ? 'No saved Acceptance workspace. Upload source workbooks to begin.' : 'Saved Acceptance workspace restored.');
         status.classList.toggle('is-error', Boolean(workspace.recovery));

@@ -2,7 +2,6 @@
 
 namespace App\Services;
 
-use DateTimeImmutable;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
@@ -12,7 +11,9 @@ use Throwable;
 
 class AcceptanceMatchingService
 {
-    public const RULE_VERSION = 'acceptance-matching-v1';
+    public const RULE_VERSION = 'acceptance-matching-v2';
+
+    public const POLICY_RERUN_MESSAGE = 'This matching run uses an earlier policy. Rerun matching before viewing, confirming, or exporting results.';
 
     public function __construct(private readonly AcceptanceDatasetLock $lifecycleLock) {}
 
@@ -219,15 +220,15 @@ class AcceptanceMatchingService
             }
             $aim = json_decode($result['aim_normalized_json'], true, flags: JSON_THROW_ON_ERROR);
             $etl = json_decode($selected['etl_normalized_json'], true, flags: JSON_THROW_ON_ERROR);
-            if (($aim['flight_number'] ?? '') === '' || ($aim['flight_number'] ?? '') !== ($etl['flight_number'] ?? '') || abs((int) $selected['signed_date_difference']) > 1) {
-                throw new InvalidArgumentException('The candidate does not satisfy exact-flight and one-day date eligibility.');
+            if (($aim['flight_number'] ?? '') === '' || ($aim['flight_number'] ?? '') !== ($etl['flight_number'] ?? '') || ($aim['aircraft'] ?? '') === '' || ($aim['aircraft'] ?? '') !== ($etl['aircraft'] ?? '')) {
+                throw new InvalidArgumentException('The candidate does not satisfy exact flight-number and aircraft eligibility.');
             }
             $assignmentConflict = $this->assignmentConflict($database, $runId, $etlRecordId, (string) $selected['flight_log_number']);
             if ($assignmentConflict !== null) {
                 throw new RuntimeException($assignmentConflict['message']);
             }
             $createdAt = now()->utc()->toIso8601String();
-            $evidence = ['signed_date_difference' => (int) $selected['signed_date_difference'], 'aircraft_comparison' => $selected['aircraft_comparison']];
+            $evidence = ['signed_date_difference' => $this->candidateDateDifference($selected), 'aircraft_comparison' => $selected['aircraft_comparison']];
             $database->prepare('INSERT INTO manual_confirmations(confirmation_id,dataset_id,run_id,result_id,aim_record_id,etl_record_id,flight_log_number,confirmed_by,confirmed_at,note,rule_version,contract_version,revision,evidence_json) VALUES(:id,:dataset,:run,:result,:aim,:etl,:log,:user,:created,:note,:rule,"acceptance-confirmation-v1",2,:evidence)')->execute([':id' => (string) Str::uuid(), ':dataset' => $dataset['id'], ':run' => $runId, ':result' => $resultId, ':aim' => $result['aim_record_id'], ':etl' => $etlRecordId, ':log' => trim((string) $selected['flight_log_number']) ?: null, ':user' => $userId, ':created' => $createdAt, ':note' => $note, ':rule' => self::RULE_VERSION, ':evidence' => json_encode($evidence, JSON_THROW_ON_ERROR)]);
             $database->prepare('INSERT INTO matching_audit_events(event_id,event_type,dataset_id,run_id,result_id,aim_record_id,etl_record_id,user_id,created_at,note,evidence_json) VALUES(:id,"manual_confirmation",:dataset,:run,:result,:aim,:etl,:user,:created,:note,:evidence)')->execute([':id' => (string) Str::uuid(), ':dataset' => $dataset['id'], ':run' => $runId, ':result' => $resultId, ':aim' => $result['aim_record_id'], ':etl' => $etlRecordId, ':user' => $userId, ':created' => $createdAt, ':note' => $note, ':evidence' => json_encode([...$evidence, 'previous_classification' => 'needs_review', 'new_classification' => 'matched', 'rule_version' => self::RULE_VERSION], JSON_THROW_ON_ERROR)]);
             $database->exec('COMMIT');
@@ -256,7 +257,11 @@ class AcceptanceMatchingService
 
     private function ensureSchema(PDO $database): void
     {
-        $database->exec('CREATE TABLE IF NOT EXISTS matching_runs (run_id TEXT PRIMARY KEY,status TEXT NOT NULL,rule_version TEXT NOT NULL,started_at TEXT NOT NULL,completed_at TEXT,duration_ms INTEGER,candidate_count INTEGER NOT NULL DEFAULT 0,summary_json TEXT); CREATE TABLE IF NOT EXISTS matching_state (id INTEGER PRIMARY KEY CHECK(id=1),current_run_id TEXT); CREATE TABLE IF NOT EXISTS matching_results (result_id TEXT PRIMARY KEY,run_id TEXT NOT NULL,dataset_id TEXT NOT NULL,aim_record_id TEXT NOT NULL,aim_row_number INTEGER NOT NULL,aim_source_json TEXT NOT NULL,aim_original_json TEXT NOT NULL,aim_normalized_json TEXT NOT NULL,aim_validation_json TEXT NOT NULL,classification TEXT NOT NULL,reasons_json TEXT NOT NULL,explanation TEXT NOT NULL,eligible_candidate_count INTEGER NOT NULL,selected_etl_record_id TEXT,selected_etl_source_json TEXT,selected_etl_original_json TEXT,selected_etl_normalized_json TEXT,selected_etl_validation_json TEXT,signed_date_difference INTEGER,aircraft_comparison TEXT,duplicate_aim INTEGER NOT NULL DEFAULT 0,duplicate_etl INTEGER NOT NULL DEFAULT 0,duplicate_flight_log INTEGER NOT NULL DEFAULT 0,assignment_conflict INTEGER NOT NULL DEFAULT 0,rule_version TEXT NOT NULL,UNIQUE(run_id,aim_record_id)); CREATE TABLE IF NOT EXISTS matching_candidates (run_id TEXT NOT NULL,result_id TEXT NOT NULL,aim_record_id TEXT NOT NULL,etl_record_id TEXT NOT NULL,etl_row_number INTEGER NOT NULL,etl_source_json TEXT NOT NULL,etl_original_json TEXT NOT NULL,etl_normalized_json TEXT NOT NULL,etl_validation_json TEXT NOT NULL,signed_date_difference INTEGER NOT NULL,aircraft_comparison TEXT NOT NULL,is_duplicate_source INTEGER NOT NULL,is_duplicate_flight_log INTEGER NOT NULL,evidence_rank INTEGER NOT NULL,PRIMARY KEY(run_id,aim_record_id,etl_record_id)); CREATE INDEX IF NOT EXISTS matching_results_page ON matching_results(run_id,classification,aim_row_number); CREATE INDEX IF NOT EXISTS matching_results_assignment ON matching_results(run_id,selected_etl_record_id); CREATE INDEX IF NOT EXISTS matching_candidates_result ON matching_candidates(run_id,result_id,evidence_rank,etl_row_number);');
+        $database->exec('CREATE TABLE IF NOT EXISTS matching_runs (run_id TEXT PRIMARY KEY,status TEXT NOT NULL,rule_version TEXT NOT NULL,started_at TEXT NOT NULL,completed_at TEXT,duration_ms INTEGER,candidate_count INTEGER NOT NULL DEFAULT 0,summary_json TEXT); CREATE TABLE IF NOT EXISTS matching_state (id INTEGER PRIMARY KEY CHECK(id=1),current_run_id TEXT); CREATE TABLE IF NOT EXISTS matching_results (result_id TEXT PRIMARY KEY,run_id TEXT NOT NULL,dataset_id TEXT NOT NULL,aim_record_id TEXT NOT NULL,aim_row_number INTEGER NOT NULL,aim_source_json TEXT NOT NULL,aim_original_json TEXT NOT NULL,aim_normalized_json TEXT NOT NULL,aim_validation_json TEXT NOT NULL,classification TEXT NOT NULL,reasons_json TEXT NOT NULL,explanation TEXT NOT NULL,eligible_candidate_count INTEGER NOT NULL,selected_etl_record_id TEXT,selected_etl_source_json TEXT,selected_etl_original_json TEXT,selected_etl_normalized_json TEXT,selected_etl_validation_json TEXT,signed_date_difference INTEGER,aircraft_comparison TEXT,duplicate_aim INTEGER NOT NULL DEFAULT 0,duplicate_etl INTEGER NOT NULL DEFAULT 0,duplicate_flight_log INTEGER NOT NULL DEFAULT 0,assignment_conflict INTEGER NOT NULL DEFAULT 0,rule_version TEXT NOT NULL,UNIQUE(run_id,aim_record_id)); CREATE TABLE IF NOT EXISTS matching_candidates (run_id TEXT NOT NULL,result_id TEXT NOT NULL,aim_record_id TEXT NOT NULL,etl_record_id TEXT NOT NULL,etl_row_number INTEGER NOT NULL,etl_source_json TEXT NOT NULL,etl_original_json TEXT NOT NULL,etl_normalized_json TEXT NOT NULL,etl_validation_json TEXT NOT NULL,signed_date_difference INTEGER NOT NULL,date_difference_available INTEGER NOT NULL DEFAULT 1,aircraft_comparison TEXT NOT NULL,is_duplicate_source INTEGER NOT NULL,is_duplicate_flight_log INTEGER NOT NULL,evidence_rank INTEGER NOT NULL,PRIMARY KEY(run_id,aim_record_id,etl_record_id)); CREATE INDEX IF NOT EXISTS matching_results_page ON matching_results(run_id,classification,aim_row_number); CREATE INDEX IF NOT EXISTS matching_results_assignment ON matching_results(run_id,selected_etl_record_id); CREATE INDEX IF NOT EXISTS matching_candidates_result ON matching_candidates(run_id,result_id,evidence_rank,etl_row_number);');
+        $candidateColumns = $database->query('PRAGMA table_info(matching_candidates)')->fetchAll();
+        if (! collect($candidateColumns)->contains(fn (array $column): bool => $column['name'] === 'date_difference_available')) {
+            $database->exec('ALTER TABLE matching_candidates ADD COLUMN date_difference_available INTEGER NOT NULL DEFAULT 1');
+        }
         $database->exec('CREATE TABLE IF NOT EXISTS manual_confirmations (confirmation_id TEXT PRIMARY KEY,dataset_id TEXT NOT NULL,run_id TEXT NOT NULL,result_id TEXT NOT NULL,aim_record_id TEXT NOT NULL,etl_record_id TEXT NOT NULL,flight_log_number TEXT,confirmed_by INTEGER NOT NULL,confirmed_at TEXT NOT NULL,note TEXT,rule_version TEXT NOT NULL,contract_version TEXT NOT NULL,revision INTEGER NOT NULL DEFAULT 2,evidence_json TEXT NOT NULL,UNIQUE(run_id,result_id),UNIQUE(run_id,etl_record_id)); CREATE UNIQUE INDEX IF NOT EXISTS manual_confirmation_log ON manual_confirmations(run_id,flight_log_number) WHERE flight_log_number IS NOT NULL AND flight_log_number != ""; CREATE INDEX IF NOT EXISTS manual_confirmation_result ON manual_confirmations(run_id,result_id); CREATE TABLE IF NOT EXISTS matching_audit_events (event_id TEXT PRIMARY KEY,event_type TEXT NOT NULL,dataset_id TEXT NOT NULL,run_id TEXT NOT NULL,result_id TEXT,aim_record_id TEXT,etl_record_id TEXT,user_id INTEGER,created_at TEXT NOT NULL,note TEXT,evidence_json TEXT NOT NULL); CREATE INDEX IF NOT EXISTS matching_audit_result ON matching_audit_events(run_id,result_id,created_at);');
     }
 
@@ -267,37 +272,34 @@ class AcceptanceMatchingService
         $normalized = json_decode($aim['normalized_json'], true, flags: JSON_THROW_ON_ERROR);
         $validation = json_decode($aim['validation_json'], true, flags: JSON_THROW_ON_ERROR);
         $result = $this->baseResult($datasetId, $runId, $resultId, $aim);
-        if ($validation['status'] === 'invalid' || empty($normalized['flight_number']) || empty($normalized['departure_date'])) {
+        if ($validation['status'] === 'invalid' || empty($normalized['flight_number']) || empty($normalized['aircraft'])) {
             return $this->classify($result, 'unmatched', ['invalid_aim_record', 'insufficient_matching_information']);
         }
 
-        $date = new DateTimeImmutable($normalized['departure_date']);
-        $query = $database->prepare("SELECT * FROM records WHERE role='etl' AND status != 'invalid' AND normalized_flight=:flight AND normalized_date BETWEEN :from_date AND :to_date ORDER BY normalized_date,row_number,record_id");
-        $query->execute([':flight' => $normalized['flight_number'], ':from_date' => $date->modify('-1 day')->format('Y-m-d'), ':to_date' => $date->modify('+1 day')->format('Y-m-d')]);
+        $query = $database->prepare("SELECT * FROM records WHERE role='etl' AND status != 'invalid' AND normalized_flight=:flight AND normalized_aircraft=:aircraft ORDER BY row_number,record_id");
+        $query->execute([':flight' => $normalized['flight_number'], ':aircraft' => $normalized['aircraft']]);
         $candidates = $query->fetchAll();
         if (count($candidates) > config('acceptance.max_matching_candidates_per_aim')) {
-            throw new RuntimeException('A flight number produced too many eligible candidates for safe deterministic matching.');
+            throw new RuntimeException('A flight-number and aircraft key produced too many eligible candidates for safe deterministic matching.');
         }
 
-        $exactCandidates = [];
         foreach ($candidates as $candidate) {
             $candidateCount++;
             $evidence = $this->candidateEvidence($normalized, $candidate);
             $this->insertCandidate($database, $runId, $resultId, $aim['record_id'], $candidate, $evidence);
-            if ($evidence['signed_date_difference'] === 0 && $evidence['aircraft_comparison'] === 'exact') {
-                $exactCandidates[] = [$candidate, $evidence];
-            }
         }
         $result['eligible_candidate_count'] = count($candidates);
         if ($candidates === []) {
-            return $this->classifyNoCandidates($database, $result, $normalized['flight_number']);
+            return $this->classifyNoCandidates($database, $result, $normalized['flight_number'], $normalized['aircraft']);
         }
 
         $reasons = (bool) $aim['is_duplicate'] ? ['duplicate_aim_record'] : [];
-        if (count($exactCandidates) > 1) {
+        if (count($candidates) > 1) {
             $reasons[] = 'multiple_exact_candidates';
-        } elseif (count($exactCandidates) === 1) {
-            [$selected, $evidence] = $exactCandidates[0];
+            $reasons[] = 'multiple_eligible_candidates';
+        } else {
+            $selected = $candidates[0];
+            $evidence = $this->candidateEvidence($normalized, $selected);
             if ((bool) $selected['is_duplicate']) {
                 $reasons[] = 'duplicate_etl_record';
             }
@@ -308,67 +310,37 @@ class AcceptanceMatchingService
                 return $this->classify($this->selectCandidate($result, $selected, $evidence), 'matched', ['exact_match']);
             }
         }
-        if (count($candidates) > 1) {
-            $reasons[] = 'multiple_eligible_candidates';
-        }
-        if ($exactCandidates === []) {
-            $reasons = [...$reasons, ...$this->differenceReasons($candidates, $normalized)];
-        }
 
         return $this->classify($result, 'needs_review', array_values(array_unique($reasons ?: ['multiple_eligible_candidates'])));
     }
 
     /** @param array<string, mixed> $result @return array<string, mixed> */
-    private function classifyNoCandidates(PDO $database, array $result, string $flight): array
+    private function classifyNoCandidates(PDO $database, array $result, string $flight, string $aircraft): array
     {
-        $all = $database->prepare("SELECT COUNT(*) FROM records WHERE role='etl' AND normalized_flight=:flight");
-        $all->execute([':flight' => $flight]);
-        $valid = $database->prepare("SELECT COUNT(*) FROM records WHERE role='etl' AND status != 'invalid' AND normalized_flight=:flight");
-        $valid->execute([':flight' => $flight]);
+        $all = $database->prepare("SELECT COUNT(*) FROM records WHERE role='etl' AND normalized_flight=:flight AND normalized_aircraft=:aircraft");
+        $all->execute([':flight' => $flight, ':aircraft' => $aircraft]);
         if ((int) $all->fetchColumn() === 0) {
-            return $this->classify($result, 'unmatched', ['no_exact_flight_candidate']);
-        }
-        if ((int) $valid->fetchColumn() === 0) {
-            return $this->classify($result, 'unmatched', ['no_valid_etl_candidate']);
+            return $this->classify($result, 'unmatched', ['no_exact_composite_candidate']);
         }
 
-        return $this->classify($result, 'unmatched', ['date_outside_allowed_window']);
+        return $this->classify($result, 'unmatched', ['no_valid_etl_candidate']);
     }
 
     /** @param array<string, mixed> $aimNormalized @param array<string, mixed> $candidate @return array<string, mixed> */
     private function candidateEvidence(array $aimNormalized, array $candidate): array
     {
         $etl = json_decode($candidate['normalized_json'], true, flags: JSON_THROW_ON_ERROR);
-        $signed = (int) (new DateTimeImmutable($aimNormalized['departure_date']))->diff(new DateTimeImmutable($etl['acceptance_date']))->format('%r%a');
-        $aircraft = empty($aimNormalized['aircraft']) || empty($etl['aircraft']) ? 'missing' : ($aimNormalized['aircraft'] === $etl['aircraft'] ? 'exact' : 'different');
-        $rank = match (true) {
-            $signed === 0 && $aircraft === 'exact' => 1, $signed === 0 => 2, $aircraft === 'exact' => 3, default => 4
-        };
-
-        return ['signed_date_difference' => $signed, 'aircraft_comparison' => $aircraft, 'evidence_rank' => $rank];
-    }
-
-    /** @param array<int, array<string, mixed>> $candidates @param array<string, mixed> $aimNormalized @return array<int, string> */
-    private function differenceReasons(array $candidates, array $aimNormalized): array
-    {
-        $reasons = [];
-        foreach ($candidates as $candidate) {
-            $evidence = $this->candidateEvidence($aimNormalized, $candidate);
-            if (abs($evidence['signed_date_difference']) === 1) {
-                $reasons[] = 'date_difference_one_day';
-            }
-            $reasons[] = match ($evidence['aircraft_comparison']) {
-                'different' => 'aircraft_mismatch', 'missing' => 'missing_aircraft', default => null
-            };
-            if ((bool) $candidate['is_duplicate']) {
-                $reasons[] = 'duplicate_etl_record';
-            }
-            if ($this->hasIssue($candidate['validation_json'], 'duplicate_flight_log_number')) {
-                $reasons[] = 'duplicate_flight_log_number';
-            }
+        $aimDate = $aimNormalized['departure_date'] ?? null;
+        $etlDate = $etl['acceptance_date'] ?? null;
+        $dateAvailable = is_string($aimDate) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $aimDate) === 1 && is_string($etlDate) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $etlDate) === 1;
+        try {
+            $signed = $dateAvailable ? (int) (new \DateTimeImmutable($aimDate))->diff(new \DateTimeImmutable($etlDate))->format('%r%a') : 0;
+        } catch (Throwable) {
+            $dateAvailable = false;
+            $signed = 0;
         }
 
-        return array_values(array_unique(array_filter($reasons)));
+        return ['signed_date_difference' => $signed, 'date_difference_available' => $dateAvailable, 'aircraft_comparison' => 'exact', 'evidence_rank' => 1];
     }
 
     /** @param array<string, mixed> $aim @return array<string, mixed> */
@@ -384,7 +356,7 @@ class AcceptanceMatchingService
             $result['selected_etl_'.$field] = $candidate[$field];
         }
         $result['selected_etl_record_id'] = $candidate['record_id'];
-        $result['signed_date_difference'] = $evidence['signed_date_difference'];
+        $result['signed_date_difference'] = $evidence['date_difference_available'] ? $evidence['signed_date_difference'] : null;
         $result['aircraft_comparison'] = $evidence['aircraft_comparison'];
         $result['duplicate_etl'] = (bool) $candidate['is_duplicate'];
         $result['duplicate_flight_log'] = $this->hasIssue($candidate['validation_json'], 'duplicate_flight_log_number');
@@ -405,8 +377,8 @@ class AcceptanceMatchingService
     /** @param array<string, mixed> $candidate @param array<string, mixed> $evidence */
     private function insertCandidate(PDO $database, string $runId, string $resultId, string $aimRecordId, array $candidate, array $evidence): void
     {
-        $statement = $database->prepare('INSERT INTO matching_candidates(run_id,result_id,aim_record_id,etl_record_id,etl_row_number,etl_source_json,etl_original_json,etl_normalized_json,etl_validation_json,signed_date_difference,aircraft_comparison,is_duplicate_source,is_duplicate_flight_log,evidence_rank) VALUES(:run_id,:result_id,:aim_id,:etl_id,:etl_row,:source,:original,:normalized,:validation,:date_difference,:aircraft,:duplicate_source,:duplicate_log,:rank)');
-        $statement->execute([':run_id' => $runId, ':result_id' => $resultId, ':aim_id' => $aimRecordId, ':etl_id' => $candidate['record_id'], ':etl_row' => $candidate['row_number'], ':source' => $candidate['source_json'], ':original' => $candidate['original_json'], ':normalized' => $candidate['normalized_json'], ':validation' => $candidate['validation_json'], ':date_difference' => $evidence['signed_date_difference'], ':aircraft' => $evidence['aircraft_comparison'], ':duplicate_source' => $candidate['is_duplicate'], ':duplicate_log' => (int) $this->hasIssue($candidate['validation_json'], 'duplicate_flight_log_number'), ':rank' => $evidence['evidence_rank']]);
+        $statement = $database->prepare('INSERT INTO matching_candidates(run_id,result_id,aim_record_id,etl_record_id,etl_row_number,etl_source_json,etl_original_json,etl_normalized_json,etl_validation_json,signed_date_difference,date_difference_available,aircraft_comparison,is_duplicate_source,is_duplicate_flight_log,evidence_rank) VALUES(:run_id,:result_id,:aim_id,:etl_id,:etl_row,:source,:original,:normalized,:validation,:date_difference,:date_available,:aircraft,:duplicate_source,:duplicate_log,:rank)');
+        $statement->execute([':run_id' => $runId, ':result_id' => $resultId, ':aim_id' => $aimRecordId, ':etl_id' => $candidate['record_id'], ':etl_row' => $candidate['row_number'], ':source' => $candidate['source_json'], ':original' => $candidate['original_json'], ':normalized' => $candidate['normalized_json'], ':validation' => $candidate['validation_json'], ':date_difference' => $evidence['signed_date_difference'], ':date_available' => (int) $evidence['date_difference_available'], ':aircraft' => $evidence['aircraft_comparison'], ':duplicate_source' => $candidate['is_duplicate'], ':duplicate_log' => (int) $this->hasIssue($candidate['validation_json'], 'duplicate_flight_log_number'), ':rank' => $evidence['evidence_rank']]);
     }
 
     /** @param array<string, mixed> $result */
@@ -454,7 +426,12 @@ class AcceptanceMatchingService
     /** @return array<string, mixed> */
     private function requireCurrentRun(PDO $database): array
     {
-        return $this->currentRun($database) ?? throw new InvalidArgumentException('Run deterministic matching before viewing results.');
+        $run = $this->currentRun($database) ?? throw new InvalidArgumentException('Run deterministic matching before viewing results.');
+        if ($run['rule_version'] !== self::RULE_VERSION) {
+            throw new InvalidArgumentException(self::POLICY_RERUN_MESSAGE);
+        }
+
+        return $run;
     }
 
     /** @param array<string, mixed> $run @return array<string, mixed> */
@@ -462,7 +439,7 @@ class AcceptanceMatchingService
     {
         $confirmationCount = $database === null ? 0 : $this->confirmationCount($database, $run['run_id']);
 
-        return ['run_id' => $run['run_id'], 'status' => $run['status'], 'rule_version' => $run['rule_version'], 'completed_at' => $run['completed_at'], 'duration_ms' => (int) $run['duration_ms'], 'candidate_count' => (int) $run['candidate_count'], 'summary' => $database === null ? json_decode($run['summary_json'], true) : $this->summaryForRun($database, $run['run_id']), 'has_manual_confirmations' => $confirmationCount > 0, 'manual_confirmation_count' => $confirmationCount, 'review_state_revision' => $database === null ? null : $this->reviewStateRevision($database, $run['run_id'])];
+        return ['run_id' => $run['run_id'], 'status' => $run['status'], 'rule_version' => $run['rule_version'], 'policy_compatible' => $run['rule_version'] === self::RULE_VERSION, 'requires_rerun' => $run['rule_version'] !== self::RULE_VERSION, 'completed_at' => $run['completed_at'], 'duration_ms' => (int) $run['duration_ms'], 'candidate_count' => (int) $run['candidate_count'], 'summary' => $database === null ? json_decode($run['summary_json'], true) : $this->summaryForRun($database, $run['run_id']), 'has_manual_confirmations' => $confirmationCount > 0, 'manual_confirmation_count' => $confirmationCount, 'review_state_revision' => $database === null ? null : $this->reviewStateRevision($database, $run['run_id'])];
     }
 
     private function reviewStateRevision(PDO $database, string $runId): string
@@ -479,7 +456,8 @@ class AcceptanceMatchingService
         $confirmation = $database === null ? null : $this->confirmation($database, $row['run_id'], $row['result_id']);
         $selected = $confirmation === null ? null : $this->candidate($database, $row['run_id'], $row['result_id'], $confirmation['etl_record_id']);
         $selectedId = $confirmation['etl_record_id'] ?? $row['selected_etl_record_id'];
-        $result = ['result_id' => $row['result_id'], 'dataset_id' => $row['dataset_id'], 'run_id' => $row['run_id'], 'aim_record_id' => $row['aim_record_id'], 'aim' => ['source' => json_decode($row['aim_source_json'], true), 'original' => json_decode($row['aim_original_json'], true), 'normalized' => json_decode($row['aim_normalized_json'], true)], 'original_classification' => $row['classification'], 'classification' => $confirmation === null ? $row['classification'] : 'matched', 'match_method' => $confirmation === null ? ($row['classification'] === 'matched' ? 'automatic' : null) : 'manual', 'revision' => (int) ($confirmation['revision'] ?? 1), 'confirmation' => $confirmation === null ? null : ['confirmed_by' => (int) $confirmation['confirmed_by'], 'confirmed_at' => $confirmation['confirmed_at'], 'note' => $confirmation['note'], 'contract_version' => $confirmation['contract_version']], 'reasons' => json_decode($row['reasons_json'], true), 'explanation' => $row['explanation'], 'eligible_candidate_count' => (int) $row['eligible_candidate_count'], 'selected_etl_record_id' => $selectedId, 'selected_etl' => $selected === null ? ($row['selected_etl_record_id'] === null ? null : ['source' => json_decode($row['selected_etl_source_json'], true), 'original' => json_decode($row['selected_etl_original_json'], true), 'normalized' => json_decode($row['selected_etl_normalized_json'], true)]) : ['source' => json_decode($selected['etl_source_json'], true), 'original' => json_decode($selected['etl_original_json'], true), 'normalized' => json_decode($selected['etl_normalized_json'], true)], 'date_difference' => ($selected['signed_date_difference'] ?? $row['signed_date_difference']) === null ? null : ['signed_days' => (int) ($selected['signed_date_difference'] ?? $row['signed_date_difference']), 'absolute_days' => abs((int) ($selected['signed_date_difference'] ?? $row['signed_date_difference']))], 'aircraft_comparison' => $selected['aircraft_comparison'] ?? $row['aircraft_comparison'], 'duplicate' => ['aim' => (bool) $row['duplicate_aim'], 'etl' => (bool) $row['duplicate_etl'], 'flight_log_number' => (bool) $row['duplicate_flight_log']], 'assignment_conflict' => (bool) $row['assignment_conflict'], 'rule_version' => $row['rule_version']];
+        $dateDifference = $selected === null ? ($row['signed_date_difference'] === null ? null : (int) $row['signed_date_difference']) : $this->candidateDateDifference($selected);
+        $result = ['result_id' => $row['result_id'], 'dataset_id' => $row['dataset_id'], 'run_id' => $row['run_id'], 'aim_record_id' => $row['aim_record_id'], 'aim' => ['source' => json_decode($row['aim_source_json'], true), 'original' => json_decode($row['aim_original_json'], true), 'normalized' => json_decode($row['aim_normalized_json'], true)], 'original_classification' => $row['classification'], 'classification' => $confirmation === null ? $row['classification'] : 'matched', 'match_method' => $confirmation === null ? ($row['classification'] === 'matched' ? 'automatic' : null) : 'manual', 'revision' => (int) ($confirmation['revision'] ?? 1), 'confirmation' => $confirmation === null ? null : ['confirmed_by' => (int) $confirmation['confirmed_by'], 'confirmed_at' => $confirmation['confirmed_at'], 'note' => $confirmation['note'], 'contract_version' => $confirmation['contract_version']], 'reasons' => json_decode($row['reasons_json'], true), 'explanation' => $row['explanation'], 'eligible_candidate_count' => (int) $row['eligible_candidate_count'], 'selected_etl_record_id' => $selectedId, 'selected_etl' => $selected === null ? ($row['selected_etl_record_id'] === null ? null : ['source' => json_decode($row['selected_etl_source_json'], true), 'original' => json_decode($row['selected_etl_original_json'], true), 'normalized' => json_decode($row['selected_etl_normalized_json'], true)]) : ['source' => json_decode($selected['etl_source_json'], true), 'original' => json_decode($selected['etl_original_json'], true), 'normalized' => json_decode($selected['etl_normalized_json'], true)], 'date_difference' => $dateDifference === null ? null : ['signed_days' => $dateDifference, 'absolute_days' => abs($dateDifference)], 'aircraft_comparison' => $selected['aircraft_comparison'] ?? $row['aircraft_comparison'], 'duplicate' => ['aim' => (bool) $row['duplicate_aim'], 'etl' => (bool) $row['duplicate_etl'], 'flight_log_number' => (bool) $row['duplicate_flight_log']], 'assignment_conflict' => (bool) $row['assignment_conflict'], 'rule_version' => $row['rule_version']];
         if ($includeValidation) {
             $result['aim']['validation'] = json_decode($row['aim_validation_json'], true);
             if ($result['selected_etl'] !== null) {
@@ -496,7 +474,15 @@ class AcceptanceMatchingService
         $original = json_decode($row['etl_original_json'], true);
         $conflict = $database !== null && $runId !== null ? $this->assignmentConflict($database, $runId, $row['etl_record_id'], (string) ($original['flight_log_number'] ?? '')) : null;
 
-        return ['etl_record_id' => $row['etl_record_id'], 'source' => json_decode($row['etl_source_json'], true), 'original' => $original, 'normalized' => json_decode($row['etl_normalized_json'], true), 'validation' => json_decode($row['etl_validation_json'], true), 'date_difference' => ['signed_days' => (int) $row['signed_date_difference'], 'absolute_days' => abs((int) $row['signed_date_difference'])], 'aircraft_comparison' => $row['aircraft_comparison'], 'duplicate' => ['source' => (bool) $row['is_duplicate_source'], 'flight_log_number' => (bool) $row['is_duplicate_flight_log']], 'eligible' => true, 'available' => $conflict === null, 'blocking_code' => $conflict['code'] ?? null, 'blocking_reason' => $conflict['message'] ?? null, 'evidence_rank' => (int) $row['evidence_rank']];
+        $dateDifference = $this->candidateDateDifference($row);
+
+        return ['etl_record_id' => $row['etl_record_id'], 'source' => json_decode($row['etl_source_json'], true), 'original' => $original, 'normalized' => json_decode($row['etl_normalized_json'], true), 'validation' => json_decode($row['etl_validation_json'], true), 'date_difference' => $dateDifference === null ? null : ['signed_days' => $dateDifference, 'absolute_days' => abs($dateDifference)], 'aircraft_comparison' => $row['aircraft_comparison'], 'duplicate' => ['source' => (bool) $row['is_duplicate_source'], 'flight_log_number' => (bool) $row['is_duplicate_flight_log']], 'eligible' => true, 'available' => $conflict === null, 'blocking_code' => $conflict['code'] ?? null, 'blocking_reason' => $conflict['message'] ?? null, 'evidence_rank' => (int) $row['evidence_rank']];
+    }
+
+    /** @param array<string, mixed> $candidate */
+    private function candidateDateDifference(array $candidate): ?int
+    {
+        return (bool) ($candidate['date_difference_available'] ?? true) ? (int) $candidate['signed_date_difference'] : null;
     }
 
     private function confirmationCount(PDO $database, string $runId): int
@@ -558,7 +544,7 @@ class AcceptanceMatchingService
     private function reasonMessage(string $reason): string
     {
         return match ($reason) {
-            'exact_match' => 'A unique exact flight, date, and aircraft match was found.', 'date_difference_one_day' => 'An exact-flight candidate differs by one calendar day.', 'aircraft_mismatch' => 'An eligible candidate has a different aircraft.', 'missing_aircraft' => 'Aircraft is missing from one side of an eligible candidate.', 'multiple_exact_candidates' => 'Multiple exact candidates prevent automatic assignment.', 'multiple_eligible_candidates' => 'Multiple eligible candidates require review.', 'duplicate_aim_record' => 'The AIM source combination is duplicated.', 'duplicate_etl_record' => 'An ETL candidate source combination is duplicated.', 'duplicate_flight_log_number' => 'An ETL candidate has a duplicated FlightLogNo.', 'etl_assignment_conflict' => 'Another AIM record competes for the same ETL record.', 'no_exact_flight_candidate' => 'No ETL record has the exact normalized flight number.', 'date_outside_allowed_window' => 'Exact-flight ETL records are outside the one-day date window.', 'invalid_aim_record' => 'The AIM record has blocking validation errors.', 'no_valid_etl_candidate' => 'Exact-flight ETL records exist but none are valid matching candidates.', 'insufficient_matching_information' => 'Required matching information is unavailable.', default => 'The record requires deterministic review.'
+            'exact_match' => 'A unique exact flight-number and aircraft match was found.', 'multiple_exact_candidates' => 'Multiple flight-number and aircraft candidates prevent automatic assignment.', 'multiple_eligible_candidates' => 'Multiple eligible candidates require review.', 'duplicate_aim_record' => 'The AIM flight-number and aircraft combination is duplicated.', 'duplicate_etl_record' => 'The ETL flight-number and aircraft combination is duplicated.', 'duplicate_flight_log_number' => 'An ETL candidate has a duplicated FlightLogNo.', 'etl_assignment_conflict' => 'Another AIM record competes for the same ETL record.', 'no_exact_composite_candidate' => 'No ETL record has the exact normalized flight number and aircraft.', 'invalid_aim_record' => 'The AIM record has blocking validation errors.', 'no_valid_etl_candidate' => 'Matching flight-number and aircraft records exist but none are valid candidates.', 'insufficient_matching_information' => 'Required matching information is unavailable.', default => 'The record requires deterministic review.'
         };
     }
 

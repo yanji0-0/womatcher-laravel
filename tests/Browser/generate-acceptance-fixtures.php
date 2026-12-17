@@ -13,7 +13,7 @@ $create = function (string $role): string {
     $sheet->setTitle($role === 'aim' ? 'AIM_Flight Number' : 'ETL_Flight Number');
     $sheet->fromArray($role === 'aim'
         ? [['Synthetic AIM report'], [], ['#', 'Dep. Date', 'A/C', 'Flight'], ['001', '2026-12-01', 'RP-C1234', '5J001'], ['002', '2026-12-02', 'RP-C5678', '5J002']]
-        : [['flightlogno_i', 'acceptance date', 'user sign', 'aircraft', 'etl_flightnumber'], ['0000456', '2026-12-01', 'SYNTHETIC USER', 'RP-C1234', '5J001'], ['0000457', '2026-12-03', 'SYNTHETIC REVIEWER', 'RP-C5678', '5J002']]);
+        : [['flightlogno_i', 'acceptance date', 'user sign', 'aircraft', 'etl_flightnumber'], ['0000456', '2026-12-01', 'SYNTHETIC USER', 'RP-C1234', '5J001'], ['0000457', '2026-12-03', 'SYNTHETIC REVIEWER', 'RP-C5678', '5J002'], ['0000458', '2036-12-03', 'SYNTHETIC ALTERNATE', 'RP-C5678', '5J002']]);
     $base = tempnam(sys_get_temp_dir(), "acceptance-{$role}-");
     unlink($base);
     $path = $base.'.xlsx';
@@ -78,6 +78,7 @@ $createPaginatedCandidates = function (): string {
         ];
     }
     $etlRows[] = ['0009001', '2026-12-11', 'SWITCH RESULT USER', 'RP-C2200', '5J200'];
+    $etlRows[] = ['0009002', '2036-12-11', 'SWITCH RESULT ALTERNATE', 'RP-C2200', '5J200'];
     $etl->fromArray($etlRows);
     $base = tempnam(sys_get_temp_dir(), 'acceptance-pagination-');
     unlink($base);

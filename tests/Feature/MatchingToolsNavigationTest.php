@@ -51,7 +51,7 @@ class MatchingToolsNavigationTest extends TestCase
             ->assertSee('data-workbook-input="aim"', false)
             ->assertSee('data-workbook-input="etl"', false)
             ->assertSee('data-workbook-input="combined"', false)
-            ->assertSee('Eligible Needs Review candidates can be manually confirmed; export is not available.');
+            ->assertSee('Flight Number and Aircraft are the primary matching fields. Date is informational only');
     }
 
     #[DataProvider('protectedFeatureRoutes')]
