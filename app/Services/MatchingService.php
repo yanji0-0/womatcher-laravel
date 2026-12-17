@@ -61,6 +61,7 @@ class MatchingService
             'closingStation' => [],
             'closingSign' => [],
             'token' => [],
+            'woReference' => [],
         ];
         $directBySequence = [];
         foreach ($elbs as $index => &$elb) {
@@ -70,7 +71,7 @@ class MatchingService
             ));
             $elb['_directReferenceConflict'] = count($elb['_validReferences']) > 1;
             foreach (array_keys($indexes) as $field) {
-                if ($field === 'token') {
+                if ($field === 'token' || $field === 'woReference') {
                     continue;
                 }
                 $value = $field === 'issueDate' || $field === 'closingDate'
@@ -82,6 +83,9 @@ class MatchingService
             }
             foreach ($elb['_tokens'] as $token => $_) {
                 $indexes['token'][$token][] = $index;
+            }
+            foreach ($elb['_woReferences'] as $woReference) {
+                $indexes['woReference'][$woReference][] = $index;
             }
             foreach ($elb['_validReferences'] as $reference) {
                 $directBySequence[$reference][] = $index;
@@ -146,6 +150,11 @@ class MatchingService
                     $candidateScores[$index] = ($candidateScores[$index] ?? 0.0) + 10.0;
                 }
             }
+            foreach ($sequence['_woReferences'] as $woReference) {
+                foreach ($indexes['woReference'][$woReference] ?? [] as $index) {
+                    $candidateScores[$index] = ($candidateScores[$index] ?? 0.0) + 500.0;
+                }
+            }
 
             $candidatePairs += count($candidateScores);
 
@@ -191,7 +200,7 @@ class MatchingService
                     if ($elb['_validReferences'] !== []) {
                         $failures[] = 'ELB explicitly references a different Sequence number';
                     }
-                    if ($evidence['descriptionSimilarity'] < $descriptionThreshold) {
+                    if ($evidence['descriptionSimilarity'] < $descriptionThreshold && ($evidence['sharedWoReferences'] ?? []) === []) {
                         $failures[] = 'Description below similarity threshold';
                     }
                     if ($evidence['supportingEvidenceCount'] === 0) {
@@ -401,6 +410,7 @@ class MatchingService
         $issueDateDifference = $this->dateDifferenceDays($sequence['issueDate'], $elb['issueDate']);
         $closingDateDifference = $this->dateDifferenceDays($sequence['closingDate'], $elb['closingDate']);
         $sharedReferences = array_values(array_intersect($sequence['_technicalReferences']['codes'], $elb['_technicalReferences']['codes']));
+        $sharedWoReferences = array_values(array_intersect($sequence['_woReferences'] ?? [], $elb['_woReferences'] ?? []));
         $conflictingReferences = [];
         foreach (['partNumber', 'serialNumber'] as $field) {
             $left = $sequence['_technicalReferences'][$field];
@@ -423,6 +433,9 @@ class MatchingService
         }
         if ($sharedReferences !== []) {
             $supportingEvidence[] = 'technicalReferences';
+        }
+        if ($sharedWoReferences !== []) {
+            $supportingEvidence[] = 'woReference';
         }
         $directReferenceFields = $elb['_referenceFields'][$sequence['identifier']] ?? [];
 
@@ -454,6 +467,7 @@ class MatchingService
             'sequenceClosingSignReferenceStatus' => $sequence['closingSignReferenceStatus'],
             'elbClosingSignReferenceStatus' => $elb['closingSignReferenceStatus'],
             'sharedTechnicalReferences' => $sharedReferences,
+            'sharedWoReferences' => $sharedWoReferences,
             'conflictingTechnicalReferences' => $conflictingReferences,
             'technicalReferenceAgreement' => $conflictingReferences !== [] ? 'differs' : ($sharedReferences !== [] ? 'matches' : 'unavailable'),
             'supportingEvidence' => $supportingEvidence,
@@ -550,6 +564,11 @@ class MatchingService
             $record['_technicalReferences'] = $this->technicalReferences(implode("\n", [
                 (string) $record['header'],
                 (string) $record['text'],
+            ]));
+            $record['_woReferences'] = $this->woReferences(implode("\n", [
+                (string) $record['header'],
+                (string) $record['text'],
+                (string) $record['description'],
             ]));
             $record['_references'] = [];
             $record['_referenceFields'] = [];
@@ -690,6 +709,9 @@ class MatchingService
         if ($evidence['technicalReferenceAgreement'] === 'matches') {
             $score += 5.0;
         }
+        if (($evidence['sharedWoReferences'] ?? []) !== []) {
+            $score = max($score, 95.0);
+        }
 
         return round(min(99.0, $score), 1);
     }
@@ -812,6 +834,14 @@ class MatchingService
         $normalize = static fn (string $value): string => mb_strtoupper(preg_replace('/\s+/u', '', trim($value)) ?? trim($value), 'UTF-8');
 
         return $normalize($leftValue) === $normalize($rightValue) ? 'matches' : 'differs';
+    }
+
+    /** @return array<int, string> */
+    private function woReferences(string $text): array
+    {
+        preg_match_all('/\bWO(?:\s*(?:NO\.?|NUMBER|#))?\s*[:#-]?\s*(\d{7,9})\b/i', $text, $matches);
+
+        return array_values(array_unique($matches[1] ?? []));
     }
 
     private function referenceData(): WorkOrderReferenceService
