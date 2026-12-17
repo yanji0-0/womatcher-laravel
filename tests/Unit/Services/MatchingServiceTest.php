@@ -261,6 +261,65 @@ class MatchingServiceTest extends TestCase
         $this->assertGreaterThanOrEqual(220, count($result['matches']));
     }
 
+    public function test_shared_wo_reference_in_descriptions_boosts_match_score(): void
+    {
+        $records = [
+            [
+                'identifier' => '7123456',
+                'type' => 'Sequence',
+                'date' => '2026-08-12',
+                'description' => 'CABIN SEAT REPAIR REFER TO WO NO. 13969347',
+                'closingSign' => 'TECH-1',
+                'closingStation' => 'MNL',
+                'aircraft' => 'RP-C123',
+            ],
+            [
+                'identifier' => '912345678',
+                'type' => 'ELB WO',
+                'date' => '2026-08-12',
+                'description' => 'INSPECTED AND REPLACED BRACKET REFER TO WO NO. 13969347',
+                'closingSign' => 'TECH-1',
+                'closingStation' => 'MNL',
+                'aircraft' => 'RP-C123',
+            ],
+        ];
+
+        $match = (new MatchingService)->matchRecords($records)[0];
+
+        $this->assertSame('Matched', $match['classification']);
+        $this->assertGreaterThanOrEqual(95.0, $match['finalMatchScore']);
+        $this->assertContains('13969347', $match['evidence']['sharedWoReferences']);
+    }
+
+    public function test_shared_wo_reference_does_not_override_blocking_conflicts(): void
+    {
+        $records = [
+            [
+                'identifier' => '7123457',
+                'type' => 'Sequence',
+                'date' => '2026-08-12',
+                'description' => 'REPLACE VALVE P/N 111-222 REFER TO WO NO. 13969347',
+                'closingSign' => 'TECH-1',
+                'closingStation' => 'MNL',
+                'aircraft' => 'RP-C123',
+            ],
+            [
+                'identifier' => '912345679',
+                'type' => 'ELB WO',
+                'date' => '2026-08-12',
+                'description' => 'REPLACED VALVE P/N 999-888 REFER TO WO NO. 13969347',
+                'closingSign' => 'TECH-1',
+                'closingStation' => 'MNL',
+                'aircraft' => 'RP-C123',
+            ],
+        ];
+
+        $match = (new MatchingService)->matchRecords($records)[0];
+
+        $this->assertSame('Needs Review', $match['classification']);
+        $this->assertLessThan(80.0, $match['finalMatchScore']);
+    }
+
     private function strictPair(array $sequenceChanges = [], array $elbChanges = []): array
     {
         $sequence = array_merge(['identifier' => '4726170', 'type' => 'Sequence', 'date' => '2026-11-01', 'description' => 'WINDOW SHADE LOCATED AT 2D IS MISSING', 'closingSign' => 'PILOT', 'closingStation' => 'ILO', 'aircraft' => '7295', 'ata' => '25-20'], $sequenceChanges);
