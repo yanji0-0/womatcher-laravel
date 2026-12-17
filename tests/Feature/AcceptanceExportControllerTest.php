@@ -158,6 +158,7 @@ class AcceptanceExportControllerTest extends TestCase
             $this->insert($database, 'aim-3', 'aim', 4, '2026-12-10', '2026-12-10', 'RP-C 0003', '05J-00003');
             $this->insert($database, 'etl-1', 'etl', 2, '2026-12-10', '2026-12-10', 'RP-C 0001', '05J-00001', '=SYNTHETIC', '0000001');
             $this->insert($database, 'etl-2', 'etl', 3, '2026-12-11', '2026-12-11', 'RP-C 0002', '05J-00002', '', '0000002');
+            $this->insert($database, 'etl-2b', 'etl', 4, '2036-12-11', '2036-12-11', 'RP-C 0002', '05J-00002', 'ALTERNATE', '0000022');
         } else {
             $this->insert($database, 'aim-1', 'aim', 2, '2026-12-10', '2026-12-10', 'RP-C0001', '5J001');
             $this->insert($database, 'etl-1', 'etl', 2, '2026-12-10', '2026-12-10', 'RP-C0001', '9Z001', 'NONE', '0000001');

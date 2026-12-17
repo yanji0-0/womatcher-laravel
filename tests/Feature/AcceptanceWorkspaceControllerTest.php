@@ -95,7 +95,7 @@ class AcceptanceWorkspaceControllerTest extends TestCase
     {
         $book = new Spreadsheet;
         $book->getActiveSheet()->setTitle('AIM_Flight Number')->fromArray([['Dep. Date', 'A/C', 'Flight'], ['2026-12-10', 'RP-C1001', '5J001'], ['2026-12-10', 'RP-C1002', '5J002']]);
-        $book->createSheet()->setTitle('ETL_Flight Number')->fromArray([['acceptance date', 'aircraft', 'etl_flightnumber', 'user sign', 'flightlogno_i'], ['2026-12-10', 'RP-C1001', '5J001', 'RESTORE AUTO', '0001001'], ['2026-12-11', 'RP-C1002', '5J002', 'RESTORE REVIEW', '0001002']]);
+        $book->createSheet()->setTitle('ETL_Flight Number')->fromArray([['acceptance date', 'aircraft', 'etl_flightnumber', 'user sign', 'flightlogno_i'], ['2026-12-10', 'RP-C1001', '5J001', 'RESTORE AUTO', '0001001'], ['2026-12-11', 'RP-C1002', '5J002', 'RESTORE REVIEW', '0001002'], ['2036-12-11', 'RP-C1002', '5J002', 'RESTORE ALTERNATE', '0001022']]);
         $path = tempnam(sys_get_temp_dir(), 'acceptance-restore-').'.xlsx';
         (new Xlsx($book))->save($path);
         $book->disconnectWorksheets();

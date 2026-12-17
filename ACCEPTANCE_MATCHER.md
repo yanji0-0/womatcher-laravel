@@ -15,7 +15,25 @@ The future intake flow must accept either:
 
 Sheet names and required columns must be validated before extraction. A validation failure must identify the missing workbook, sheet, or column and must not continue to matching.
 
-## Authoritative matching policy
+## Authoritative matching policy V2
+
+Matching policy V2 uses the normalized Flight Number and Aircraft combination as the only candidate key. Both identifiers must be present and equal. Date values are informational only: they remain available for preview, comparison, audit evidence, and the exported AIM departure-date column, but they do not affect discovery, eligibility, automatic assignment, ranking, ordering, manual confirmation, conflict resolution, classification, or export.
+
+A unique available ETL physical record with the same composite key is automatically `matched` unless its nonblank FlightLogNo conflicts with another assignment. Multiple ETL records with the same key, multiple AIM records competing for one ETL record, source duplicates, or assignment conflicts are `needs_review`; no first candidate or date-nearest candidate is selected automatically. A record is `unmatched` when no valid ETL record has both identifiers or either AIM primary identifier is missing. Manual confirmation accepts only available candidates with both exact identifiers.
+
+Candidate discovery uses the indexed `(role, normalized_flight, normalized_aircraft)` key and retains the configured per-AIM expansion limit without truncation. Candidate presentation uses physical ETL row and record ID for deterministic ordering; date never breaks ties. The rule version is `acceptance-matching-v2`.
+
+Missing, ambiguous, invalid, formula-error, or unmapped dates are retained as data-quality warnings and do not invalidate an otherwise matchable row. Date mappings are optional. Aircraft and Flight Number remain required. Header aliases support both `etl_flightno` and `etl_flightnumber` forms.
+
+Existing V1 runs are reported as policy-incompatible and require a controlled rerun before results, confirmation, or export. If confirmations exist, the existing exact-state destructive acknowledgement is required. Confirmations and audit events are not silently deleted or rewritten.
+
+The V2 regression matrix covers identical, one-day, two-day, seven-day, large, blank, and invalid date combinations; primary-field mismatch and absence; normalized equality; duplicate candidates; AIM competition; FlightLogNo conflicts; date-independent manual confirmation; audit and export integrity; separate/combined upload; restoration; destructive rerun protection; performance; and Work Order Matcher isolation.
+
+Final local V2 verification under `memory_limit=256M` passed 285 Laravel tests with 4,132 assertions, 8 frontend tests, and 30 Playwright tests. The full Laravel run measured 2,000 AIM + 2,000 ETL extraction at 1,745 ms (109,051,904-byte peak) and exact matching at 559 ms (2,000 candidates, 2,000 matched, 94,371,840-byte peak). A duplicate-heavy 100x100 composite-key case produced 10,000 candidates without truncation in 607 ms, classified all 100 AIM rows as `needs_review`, and peaked at 94,371,840 bytes. The 10,000+10,000 staged capacity case completed in 2,727 ms with a 92,274,688-byte peak. XLSX generation and reopening verification completed at 2,000 rows in 721 ms (55,261 bytes, 117,440,512-byte peak) and at 10,000 rows in 4,144 ms (163,577,856-byte peak). Repeated interleaved V1/V2 measurements on the same host showed no meaningful V2 regression; the composite Flight Number and Aircraft index was used without date-key post-filtering. These are local engineering measurements, not production service-level guarantees.
+
+Remaining limitations are unchanged: lifecycle locking requires one application instance or workers sharing a filesystem; temporary workspaces are not durable without persistent storage; production Render performance and confidential operational-workbook acceptance require separate approval and verification.
+
+## Previous matching policy V1
 
 Acceptance matching is deterministic. It must not use an 80% threshold or any other similarity-score threshold.
 

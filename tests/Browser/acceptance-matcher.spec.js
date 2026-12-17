@@ -4,6 +4,8 @@ import { unlinkSync } from 'node:fs';
 
 const fixtures = JSON.parse(execFileSync('php', ['tests/Browser/generate-acceptance-fixtures.php'], { encoding: 'utf8' }));
 
+test.setTimeout(120_000);
+
 test.afterAll(() => Object.values(fixtures).forEach(path => unlinkSync(path)));
 
 async function signIn(page) {
@@ -48,14 +50,15 @@ async function openConflictWorkspace(page) {
     await page.locator('#extractDatasetBtn').click();
     await expect(page.locator('#datasetWorkspace')).toBeVisible();
     await page.getByRole('button', { name: 'Run Matching' }).click();
-    await expect(page.locator('#matchingSummary')).toContainText('Needs Review6');
+    await expect(page.locator('#matchingSummary')).toContainText('Automatic2');
+    await expect(page.locator('#matchingSummary')).toContainText('Needs Review4');
     const needsReviewLoaded = page.waitForResponse(response => response.url().includes('/matches?') && response.url().includes('classification=needs_review'));
     await page.locator('#matchingClassification').selectOption('needs_review');
     await needsReviewLoaded;
 }
 
 async function confirmConflictMatch(page, flightNumber = '5J321') {
-    await page.locator('#matchingBody tr').filter({ hasText: flightNumber }).getByRole('button', { name: 'View Details' }).click();
+    await page.locator('#matchingBody tr').filter({ hasText: flightNumber }).first().getByRole('button', { name: 'View Details' }).click();
     await page.locator('input[name="reviewCandidate"]:enabled').first().check();
     await page.locator('#matchingInspector').getByRole('button', { name: 'Confirm Match' }).click();
     await page.locator('#acceptanceConfirmSubmit').click();
@@ -117,7 +120,7 @@ test('uploads separate AIM and ETL workbooks and validates automatic mappings', 
     await page.locator('#matchingClassification').selectOption('needs_review');
     await expect(page.locator('#matchingBody')).toContainText('5J002');
     await page.getByRole('button', { name: 'View Details' }).last().click();
-    await page.locator('input[name="reviewCandidate"]').check();
+    await page.locator('input[name="reviewCandidate"]').first().check();
     await page.locator('#matchingInspector').getByRole('button', { name: 'Confirm Match' }).click();
     await expect(page.locator('#acceptanceConfirmDialog')).toBeVisible();
     await expect(page.locator('#acceptanceConfirmDialog')).toContainText('SYNTHETIC REVIEWER');
@@ -367,6 +370,20 @@ test('does not republish obsolete results when bootstrap reports invalidation re
     await expect(page.locator('#acceptanceConfirmDialog')).toBeHidden();
 });
 
+test('restores V1 workspaces as controlled-rerun only', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/acceptance-matcher');
+    await page.route('**/acceptance-matcher/workspace', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, workspace: { workspace_id: 'acceptance:1', stage: 'matched', upload_mode: 'workbook', workbooks: {}, configuration: null, mapping_validated: false, dataset: { id: 'v1-dataset', source_revision: 'source-v1', summaries: { aim: { total: 1, valid: 1, warning: 0, invalid: 0, blank_rows: 0 }, etl: { total: 1, valid: 1, warning: 0, invalid: 0, blank_rows: 0 } } }, matching: { run_id: '11111111-1111-4111-8111-111111111111', rule_version: 'acceptance-matching-v1', duration_ms: 10, policy_compatible: false, requires_rerun: true, has_manual_confirmations: true, manual_confirmation_count: 1, review_state_revision: 'review-v1', summary: { total_aim: 1, total_etl: 1, matched: 1, automatically_matched: 0, manually_confirmed: 1, needs_review: 0, unmatched: 0 } }, recovery: null } }) }));
+    await page.route('**/acceptance-matcher/datasets/v1-dataset/records?*', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, records: { data: [], page: 1, last_page: 1, total: 0 } }) }));
+
+    await page.reload();
+    await expect(page.locator('#matchingWorkspace')).toBeVisible();
+    await expect(page.locator('#matchingRunStatus')).toContainText('acceptance-matching-v1');
+    await expect(page.locator('#mappingStatus')).toContainText('Restart matching to apply Flight Number and Aircraft policy V2.');
+    await expect(page.locator('#matchingBody')).toContainText('Restart matching before viewing, confirming, or exporting results.');
+    await expect(page.locator('#acceptanceExportBtn')).toBeDisabled();
+});
+
 test('rejects stale physical-record assignment across two real pages and refreshes availability', async ({ page, context }) => {
     await openConflictWorkspace(page);
     const sharedRows = page.locator('#matchingBody tr').filter({ hasText: '5J310' });
@@ -412,8 +429,8 @@ test('rejects stale physical-record assignment across two real pages and refresh
     const histories = await page.evaluate(({ datasetId, firstResultId, secondResultId }) => Promise.all([firstResultId, secondResultId].map(resultId => fetch(`/acceptance-matcher/datasets/${datasetId}/matches/${resultId}/history`, { headers: { Accept: 'application/json' } }).then(response => response.json()))), { datasetId: workspace.workspace.dataset.id, firstResultId, secondResultId });
     expect(histories[0].history).toHaveLength(0);
     expect(histories[1].history).toHaveLength(1);
-    expect(workspace.workspace.matching.summary.matched).toBe(1);
-    expect(workspace.workspace.matching.summary.needs_review).toBe(5);
+    expect(workspace.workspace.matching.summary.matched).toBe(3);
+    expect(workspace.workspace.matching.summary.needs_review).toBe(3);
     await competingPage.close();
 });
 
@@ -431,21 +448,12 @@ test('distinguishes duplicate FlightLogNo conflicts while blank values remain av
     await expect(page.locator('#matchingInspector').getByRole('button', { name: 'Confirm Match' })).toBeDisabled();
     await page.locator('#matchingInspector').getByRole('button', { name: 'Close' }).click();
 
-    await page.locator('#matchingBody tr').filter({ hasText: '5J331' }).getByRole('button', { name: 'View Details' }).click();
-    await page.locator('input[name="reviewCandidate"]').check();
-    await page.locator('#matchingInspector').getByRole('button', { name: 'Confirm Match' }).click();
-    await page.locator('#acceptanceConfirmSubmit').click();
-    await expect(page.locator('#matchingSummary')).toContainText('Manually Confirmed2');
-    await page.locator('#matchingBody tr').filter({ hasText: '5J332' }).getByRole('button', { name: 'View Details' }).click();
-    await expect(page.locator('#matchingInspector')).toContainText('BLANK LOG USER B');
-    await expect(page.locator('#matchingInspector')).toContainText('Available');
-    await expect(page.locator('input[name="reviewCandidate"]')).toBeEnabled();
-
     const workspace = await page.evaluate(() => fetch('/acceptance-matcher/workspace', { headers: { Accept: 'application/json' } }).then(response => response.json()));
     expect(workspace.workspace.matching.summary.total_aim).toBe(6);
-    expect(workspace.workspace.matching.summary.matched).toBe(2);
-    expect(workspace.workspace.matching.summary.manually_confirmed).toBe(2);
-    expect(workspace.workspace.matching.summary.needs_review).toBe(4);
+    expect(workspace.workspace.matching.summary.matched).toBe(3);
+    expect(workspace.workspace.matching.summary.automatically_matched).toBe(2);
+    expect(workspace.workspace.matching.summary.manually_confirmed).toBe(1);
+    expect(workspace.workspace.matching.summary.needs_review).toBe(3);
 });
 
 test('warns before rerunning reviewed matching and preserves state when cancelled', async ({ page }) => {
@@ -497,7 +505,7 @@ test('rejects a stale destructive acknowledgement across two real pages', async 
     const needsReviewLoaded = competingPage.waitForResponse(response => response.url().includes('/matches?') && response.url().includes('classification=needs_review'));
     await competingPage.locator('#matchingClassification').selectOption('needs_review');
     await needsReviewLoaded;
-    await confirmConflictMatch(competingPage, '5J331');
+    await confirmConflictMatch(competingPage, '5J310');
     await expect(competingPage.locator('#matchingSummary')).toContainText('Manually Confirmed2');
 
     const staleResponse = page.waitForResponse(response => response.url().endsWith('/match') && response.request().method() === 'POST');

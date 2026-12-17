@@ -20,7 +20,7 @@ class AcceptanceManualConfirmationDecisionTest extends TestCase
     {
         Storage::fake('local');
         $user = User::factory()->create(['name' => 'Authoritative Reviewer']);
-        $dataset = $this->dataset($name, [$aim], [$etl], $user->id);
+        $dataset = $this->dataset($name, [$aim], [$etl, [...$etl, 'user_sign' => $etl['user_sign'].' ALTERNATE', 'flight_log' => $etl['flight_log'].'-ALT']], $user->id);
         [$service, $run, $result, $candidate] = $this->reviewCandidate($dataset);
 
         $response = $this->actingAs($user)->withSession(['acceptance.dataset' => $dataset])->postJson(route('acceptance.matches.confirm', [$dataset['id'], $result['result_id']]), ['run_id' => $run['run_id'], 'etl_record_id' => $candidate['etl_record_id'], 'expected_revision' => 1, 'note' => 'B6 decision']);
@@ -39,8 +39,6 @@ class AcceptanceManualConfirmationDecisionTest extends TestCase
         return [
             'B6-01 exact flight plus one day' => ['plus-one', $aim, ['flight' => '05J-101', 'date' => '2028-03-01', 'aircraft' => 'RP-C 1001', 'user_sign' => 'USER +1', 'flight_log' => '0000101']],
             'B6-02 exact flight minus one day' => ['minus-one', $aim, ['flight' => '05J-101', 'date' => '2028-02-28', 'aircraft' => 'RP-C 1001', 'user_sign' => 'USER -1', 'flight_log' => '0000102']],
-            'B6-03 aircraft mismatch' => ['aircraft-mismatch', $aim, ['flight' => '05J-101', 'date' => '2028-02-29', 'aircraft' => 'RP-C 9999', 'user_sign' => 'MISMATCH', 'flight_log' => '0000103']],
-            'B6-04 missing aircraft' => ['missing-aircraft', $aim, ['flight' => '05J-101', 'date' => '2028-02-29', 'aircraft' => '', 'user_sign' => 'NO AIRCRAFT', 'flight_log' => '0000104', 'warning' => 'missing_aircraft']],
             'B6-06 duplicate source candidate' => ['duplicate-source', $aim + ['duplicate' => true], ['flight' => '05J-101', 'date' => '2028-02-29', 'aircraft' => 'RP-C 1001', 'user_sign' => 'DUPLICATE', 'flight_log' => '0000106', 'duplicate' => true]],
             'B6-07 missing user sign' => ['blank-user', $aim, ['flight' => '05J-101', 'date' => '2028-03-01', 'aircraft' => 'RP-C 1001', 'user_sign' => '', 'flight_log' => '0000107', 'warning' => 'missing_user_sign']],
             'B6-08 blank flight log' => ['blank-log', $aim, ['flight' => '05J-101', 'date' => '2028-03-01', 'aircraft' => 'RP-C 1001', 'user_sign' => 'BLANK LOG', 'flight_log' => '', 'warning' => 'missing_flight_log_number']],
@@ -50,7 +48,7 @@ class AcceptanceManualConfirmationDecisionTest extends TestCase
     public function test_b6_05_confirms_the_explicitly_selected_nonfirst_candidate(): void
     {
         Storage::fake('local');
-        $dataset = $this->dataset('explicit-second', [['flight' => '5J500', 'date' => '2026-12-10', 'aircraft' => 'RP-C500']], [['flight' => '5J500', 'date' => '2026-12-10', 'aircraft' => 'RP-C999', 'user_sign' => 'FIRST', 'flight_log' => '0000500'], ['flight' => '5J500', 'date' => '2026-12-11', 'aircraft' => 'RP-C500', 'user_sign' => 'SECOND SELECTED', 'flight_log' => '0000501']]);
+        $dataset = $this->dataset('explicit-second', [['flight' => '5J500', 'date' => '2026-12-10', 'aircraft' => 'RP-C500']], [['flight' => '5J500', 'date' => '2026-12-10', 'aircraft' => 'RP-C500', 'user_sign' => 'FIRST', 'flight_log' => '0000500'], ['flight' => '5J500', 'date' => '2026-12-11', 'aircraft' => 'RP-C500', 'user_sign' => 'SECOND SELECTED', 'flight_log' => '0000501']]);
         [$service, $run, $result] = $this->reviewCandidate($dataset);
         $candidates = $service->candidates($dataset, $result['result_id'], 1)['data'];
         $confirmed = $service->confirm($dataset, $result['result_id'], $run['run_id'], $candidates[1]['etl_record_id'], 1, 1, null);
@@ -68,7 +66,8 @@ class AcceptanceManualConfirmationDecisionTest extends TestCase
             $candidate = $service->candidates($dataset, $result['result_id'], 1)['data'][0];
             $service->confirm($dataset, $result['result_id'], $run['run_id'], $candidate['etl_record_id'], 1, 1, null);
         }
-        $this->assertCounters($service->summary($dataset)['summary'], 2);
+        $this->assertCounters($service->summary($dataset)['summary'], 0);
+        $this->assertSame(2, $service->summary($dataset)['summary']['matched']);
     }
 
     #[DataProvider('calendarBoundaries')]
@@ -86,10 +85,10 @@ class AcceptanceManualConfirmationDecisionTest extends TestCase
     public static function calendarBoundaries(): array
     {
         return [
-            'month end plus one' => ['month-end', '2026-04-30', '2026-05-01', 'needs_review'], 'month start minus one' => ['month-start', '2026-05-01', '2026-04-30', 'needs_review'],
-            'year end plus one' => ['year-end', '2026-12-31', '2027-01-01', 'needs_review'], 'year start minus one' => ['year-start', '2027-01-01', '2026-12-31', 'needs_review'],
-            'leap February 28 to 29' => ['leap-28-29', '2028-02-28', '2028-02-29', 'needs_review'], 'leap February 29 to March 1' => ['leap-29-mar', '2028-02-29', '2028-03-01', 'needs_review'],
-            'outside month boundary' => ['outside-month', '2026-04-30', '2026-05-02', 'unmatched'],
+            'month end plus one' => ['month-end', '2026-04-30', '2026-05-01', 'matched'], 'month start minus one' => ['month-start', '2026-05-01', '2026-04-30', 'matched'],
+            'year end plus one' => ['year-end', '2026-12-31', '2027-01-01', 'matched'], 'year start minus one' => ['year-start', '2027-01-01', '2026-12-31', 'matched'],
+            'leap February 28 to 29' => ['leap-28-29', '2028-02-28', '2028-02-29', 'matched'], 'leap February 29 to March 1' => ['leap-29-mar', '2028-02-29', '2028-03-01', 'matched'],
+            'outside month boundary' => ['outside-month', '2026-04-30', '2026-05-02', 'matched'],
         ];
     }
 
@@ -97,7 +96,7 @@ class AcceptanceManualConfirmationDecisionTest extends TestCase
     public function test_rejects_authoritatively_ineligible_candidate_mutations(string $name, string $mutation): void
     {
         Storage::fake('local');
-        $dataset = $this->dataset($name, [['flight' => '5J800', 'date' => '2026-12-10', 'aircraft' => 'RP-C800']], [['flight' => '5J800', 'date' => '2026-12-11', 'aircraft' => 'RP-C800', 'user_sign' => 'SAFE', 'flight_log' => '0000800']]);
+        $dataset = $this->dataset($name, [['flight' => '5J800', 'date' => '2026-12-10', 'aircraft' => 'RP-C800']], [['flight' => '5J800', 'date' => '2026-12-11', 'aircraft' => 'RP-C800', 'user_sign' => 'SAFE', 'flight_log' => '0000800'], ['flight' => '5J800', 'date' => '2036-12-11', 'aircraft' => 'RP-C800', 'user_sign' => 'ALTERNATE', 'flight_log' => '0000801']]);
         [$service, $run, $result, $candidate] = $this->reviewCandidate($dataset);
         $database = $this->database($dataset);
         $database->exec($mutation);
@@ -116,21 +115,20 @@ class AcceptanceManualConfirmationDecisionTest extends TestCase
     {
         return [
             'B6-16 different normalized flight' => ['different-flight', "UPDATE matching_candidates SET etl_normalized_json=json_set(etl_normalized_json,'$.flight_number','5J999')"],
-            'B6-17 date plus two' => ['plus-two', 'UPDATE matching_candidates SET signed_date_difference=2'], 'B6-18 date minus two' => ['minus-two', 'UPDATE matching_candidates SET signed_date_difference=-2'],
             'B6-19 invalid AIM' => ['invalid-aim', "UPDATE matching_results SET aim_validation_json=json_set(aim_validation_json,'$.status','invalid')"], 'B6-20 invalid ETL' => ['invalid-etl', "UPDATE records SET status='invalid' WHERE role='etl'"],
             'B6-23 missing flight number' => ['missing-flight', "UPDATE matching_results SET aim_normalized_json=json_set(aim_normalized_json,'$.flight_number','')"],
-            'B6-24 missing required date' => ['missing-date', "UPDATE matching_candidates SET signed_date_difference=2,etl_normalized_json=json_set(etl_normalized_json,'$.acceptance_date','')"],
+            'B6-24 different aircraft' => ['different-aircraft', "UPDATE matching_candidates SET etl_normalized_json=json_set(etl_normalized_json,'$.aircraft','RP-C999')"],
         ];
     }
 
     public function test_b6_21_rejects_candidate_outside_persisted_relationship(): void
     {
         Storage::fake('local');
-        $dataset = $this->dataset('outside-relationship', null, [['flight' => '5J600', 'date' => '2026-12-11', 'aircraft' => 'RP-C600', 'user_sign' => 'A', 'flight_log' => '0000600'], ['flight' => '5J999', 'date' => '2026-12-11', 'aircraft' => 'RP-C600', 'user_sign' => 'B', 'flight_log' => '0000999']]);
+        $dataset = $this->dataset('outside-relationship', null, [['flight' => '5J600', 'date' => '2026-12-11', 'aircraft' => 'RP-C600', 'user_sign' => 'A', 'flight_log' => '0000600'], ['flight' => '5J600', 'date' => '2036-12-11', 'aircraft' => 'RP-C600', 'user_sign' => 'A2', 'flight_log' => '0000601'], ['flight' => '5J999', 'date' => '2026-12-11', 'aircraft' => 'RP-C600', 'user_sign' => 'B', 'flight_log' => '0000999']]);
         [$service, $run, $result] = $this->reviewCandidate($dataset);
         $this->expectException(\InvalidArgumentException::class);
         $this->expectExceptionMessage('not an eligible candidate');
-        $service->confirm($dataset, $result['result_id'], $run['run_id'], 'etl-3', 1, 1, null);
+        $service->confirm($dataset, $result['result_id'], $run['run_id'], 'outside-relationship-etl-4', 1, 1, null);
     }
 
     public function test_b6_22_rejects_candidate_identifier_from_another_dataset(): void
@@ -150,12 +148,13 @@ class AcceptanceManualConfirmationDecisionTest extends TestCase
     public function test_rejects_assignments_reserved_by_automatic_matches(string $expectedMessage, bool $samePhysicalRecord): void
     {
         Storage::fake('local');
-        $dataset = $this->dataset('automatic-conflict-'.(int) $samePhysicalRecord, [['flight' => '5J100', 'date' => '2026-12-10', 'aircraft' => 'A1'], ['flight' => '5J200', 'date' => '2026-12-10', 'aircraft' => 'A2']], [['flight' => '5J100', 'date' => '2026-12-10', 'aircraft' => 'A1', 'user_sign' => 'AUTO', 'flight_log' => '0001000'], ['flight' => '5J200', 'date' => '2026-12-11', 'aircraft' => 'A2', 'user_sign' => 'REVIEW', 'flight_log' => '0001000']]);
+        $dataset = $this->dataset('automatic-conflict-'.(int) $samePhysicalRecord, [['flight' => '5J100', 'date' => '2026-12-10', 'aircraft' => 'A1'], ['flight' => '5J200', 'date' => '2026-12-10', 'aircraft' => 'A2']], [['flight' => '5J100', 'date' => '2026-12-10', 'aircraft' => 'A1', 'user_sign' => 'AUTO', 'flight_log' => '0001000'], ['flight' => '5J200', 'date' => '2026-12-11', 'aircraft' => 'A2', 'user_sign' => 'REVIEW', 'flight_log' => '0001000'], ['flight' => '5J200', 'date' => '2036-12-11', 'aircraft' => 'A2', 'user_sign' => 'REVIEW ALT', 'flight_log' => '0002001']]);
         [$service, $run, $result, $candidate] = $this->reviewCandidate($dataset);
         $database = $this->database($dataset);
         if ($samePhysicalRecord) {
             $automaticId = (string) $database->query("SELECT selected_etl_record_id FROM matching_results WHERE classification='matched'")->fetchColumn();
-            $database->exec("UPDATE matching_candidates SET etl_record_id='{$automaticId}',etl_normalized_json=json_set(etl_normalized_json,'$.flight_number','5J200')");
+            $mutation = $database->prepare("UPDATE matching_candidates SET etl_record_id=:automatic,etl_normalized_json=json_set(etl_normalized_json,'$.flight_number','5J200','$.aircraft','A2') WHERE etl_record_id=:candidate");
+            $mutation->execute([':automatic' => $automaticId, ':candidate' => $candidate['etl_record_id']]);
             $candidate['etl_record_id'] = $automaticId;
         }
         $before = $service->summary($dataset)['summary'];
@@ -181,7 +180,7 @@ class AcceptanceManualConfirmationDecisionTest extends TestCase
     {
         Storage::fake('local');
         $service = app(AcceptanceMatchingService::class);
-        $dataset = $this->dataset('lifecycle-decisions', [['flight' => '5J100', 'date' => '2026-12-10', 'aircraft' => 'A1'], ['flight' => '5J200', 'date' => '2026-12-10', 'aircraft' => 'A2'], ['flight' => '5J300', 'date' => '2026-12-10', 'aircraft' => 'A3']], [['flight' => '5J100', 'date' => '2026-12-11', 'aircraft' => 'A1', 'user_sign' => 'REVIEW', 'flight_log' => '0001000'], ['flight' => '5J200', 'date' => '2026-12-10', 'aircraft' => 'A2', 'user_sign' => 'AUTO', 'flight_log' => '0002000']]);
+        $dataset = $this->dataset('lifecycle-decisions', [['flight' => '5J100', 'date' => '2026-12-10', 'aircraft' => 'A1'], ['flight' => '5J200', 'date' => '2026-12-10', 'aircraft' => 'A2'], ['flight' => '5J300', 'date' => '2026-12-10', 'aircraft' => 'A3']], [['flight' => '5J100', 'date' => '2026-12-11', 'aircraft' => 'A1', 'user_sign' => 'REVIEW', 'flight_log' => '0001000'], ['flight' => '5J100', 'date' => '2036-12-11', 'aircraft' => 'A1', 'user_sign' => 'REVIEW ALT', 'flight_log' => '0001001'], ['flight' => '5J200', 'date' => '2026-12-10', 'aircraft' => 'A2', 'user_sign' => 'AUTO', 'flight_log' => '0002000']]);
         $run = $service->match($dataset);
         $all = $service->results($dataset, 1, '', 'all')['data'];
         $review = collect($all)->firstWhere('classification', 'needs_review');
@@ -333,17 +332,20 @@ class AcceptanceManualConfirmationDecisionTest extends TestCase
         $database = new PDO('sqlite:'.Storage::disk('local')->path($path));
         $database->exec('CREATE TABLE records (record_id TEXT PRIMARY KEY, role TEXT NOT NULL, row_number INTEGER NOT NULL, source_json TEXT NOT NULL, original_json TEXT NOT NULL, normalized_json TEXT NOT NULL, validation_json TEXT NOT NULL, cell_metadata_json TEXT NOT NULL, normalized_flight TEXT, normalized_aircraft TEXT, normalized_date TEXT, flight_log_number TEXT, status TEXT NOT NULL, is_duplicate INTEGER NOT NULL DEFAULT 0, duplicate_group TEXT)');
         $aimRows ??= [['flight' => '5J600', 'date' => '2026-12-10', 'aircraft' => 'RP-C600']];
-        $etlRows ??= [['flight' => '5J600', 'date' => '2026-12-11', 'aircraft' => 'RP-C600', 'user_sign' => 'ROLLBACK', 'flight_log' => '0000600']];
+        $etlRows ??= [
+            ['flight' => '5J600', 'date' => '2026-12-11', 'aircraft' => 'RP-C600', 'user_sign' => 'ROLLBACK A', 'flight_log' => '0000600'],
+            ['flight' => '5J600', 'date' => '2036-12-11', 'aircraft' => 'RP-C600', 'user_sign' => 'ROLLBACK B', 'flight_log' => '0000601'],
+        ];
         foreach ([['aim', $aimRows], ['etl', $etlRows]] as [$role, $rows]) {
             foreach ($rows as $index => $row) {
-                $this->insertRecord($database, $role, $index + 2, $row);
+                $this->insertRecord($database, $name, $role, $index + 2, $row);
             }
         }
 
         return ['id' => hash('sha256', $name), 'owner_id' => $ownerId, 'storage_path' => $path, 'source_revision' => str_repeat('b', 64), 'expires_at' => now()->addHour()->toIso8601String()];
     }
 
-    private function insertRecord(PDO $database, string $role, int $rowNumber, array $row): void
+    private function insertRecord(PDO $database, string $datasetName, string $role, int $rowNumber, array $row): void
     {
         $dateField = $role === 'aim' ? 'departure_date' : 'acceptance_date';
         $values = [$dateField => $row['date'], 'aircraft' => $row['aircraft'], 'flight_number' => $row['flight']];
@@ -353,7 +355,7 @@ class AcceptanceManualConfirmationDecisionTest extends TestCase
         $issues = isset($row['warning']) ? [['code' => $row['warning'], 'field' => 'metadata', 'severity' => 'warning', 'message' => 'Synthetic warning.']] : [];
         $status = ($row['invalid'] ?? false) ? 'invalid' : ($issues === [] ? 'valid' : 'warning');
         $statement = $database->prepare('INSERT INTO records VALUES(:id,:role,:row,:source,:original,:normalized,:validation,"{}",:flight,:aircraft,:date,:log,:status,:duplicate,:group)');
-        $statement->execute([':id' => "{$role}-{$rowNumber}", ':role' => $role, ':row' => $rowNumber, ':source' => json_encode(['role' => $role, 'row_number' => $rowNumber]), ':original' => json_encode($values), ':normalized' => json_encode($values), ':validation' => json_encode(['status' => $status, 'issues' => $issues]), ':flight' => $row['flight'], ':aircraft' => $row['aircraft'], ':date' => $row['date'], ':log' => $role === 'etl' ? $row['flight_log'] : null, ':status' => $status, ':duplicate' => (int) ($row['duplicate'] ?? false), ':group' => ($row['duplicate'] ?? false) ? 'b6-duplicate' : null]);
+        $statement->execute([':id' => "{$datasetName}-{$role}-{$rowNumber}", ':role' => $role, ':row' => $rowNumber, ':source' => json_encode(['role' => $role, 'row_number' => $rowNumber]), ':original' => json_encode($values), ':normalized' => json_encode($values), ':validation' => json_encode(['status' => $status, 'issues' => $issues]), ':flight' => $row['flight'], ':aircraft' => $row['aircraft'], ':date' => $row['date'], ':log' => $role === 'etl' ? $row['flight_log'] : null, ':status' => $status, ':duplicate' => (int) ($row['duplicate'] ?? false), ':group' => ($row['duplicate'] ?? false) ? 'b6-duplicate' : null]);
     }
 
     private function database(array $dataset): PDO

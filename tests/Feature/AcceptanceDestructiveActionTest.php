@@ -52,7 +52,7 @@ class AcceptanceDestructiveActionTest extends TestCase
         Storage::disk('local')->makeDirectory('acceptance-datasets/1');
         $database = new PDO('sqlite:'.Storage::disk('local')->path($dataset['storage_path']));
         $database->exec('CREATE TABLE records (record_id TEXT PRIMARY KEY, role TEXT NOT NULL, row_number INTEGER NOT NULL, source_json TEXT NOT NULL, original_json TEXT NOT NULL, normalized_json TEXT NOT NULL, validation_json TEXT NOT NULL, cell_metadata_json TEXT NOT NULL, normalized_flight TEXT, normalized_aircraft TEXT, normalized_date TEXT, flight_log_number TEXT, status TEXT NOT NULL, is_duplicate INTEGER NOT NULL DEFAULT 0, duplicate_group TEXT); CREATE INDEX records_keys ON records(role,normalized_flight,normalized_date,normalized_aircraft);');
-        foreach ([['aim-1', 'aim', '2026-12-10'], ['etl-1', 'etl', '2026-12-11']] as [$recordId, $role, $date]) {
+        foreach ([['aim-1', 'aim', '2026-12-10'], ['etl-1', 'etl', '2026-12-11'], ['etl-2', 'etl', '2036-12-11']] as [$recordId, $role, $date]) {
             $dateField = $role === 'aim' ? 'departure_date' : 'acceptance_date';
             $original = [$dateField => $date, 'aircraft' => 'RP-C1001', 'flight_number' => '5J001'];
             if ($role === 'etl') {

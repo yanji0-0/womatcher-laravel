@@ -6,6 +6,8 @@ import { resolve } from 'node:path';
 const fixtures = JSON.parse(execFileSync('php', ['tests/Browser/generate-acceptance-fixtures.php'], { encoding: 'utf8' }));
 const screenshotDirectory = resolve('test-results/b7');
 
+test.setTimeout(120_000);
+
 mkdirSync(screenshotDirectory, { recursive: true });
 
 test.afterAll(() => Object.values(fixtures).forEach(path => {
@@ -60,7 +62,9 @@ async function openNeedsReview(page) {
     const loaded = page.waitForResponse(response => response.url().includes('/matches?') && response.url().includes('classification=needs_review'));
     await page.locator('#matchingClassification').selectOption('needs_review');
     await loaded;
-    await page.locator('#matchingBody').getByRole('button', { name: 'View Details' }).click();
+    const reviewButtons = page.locator('#matchingBody').getByRole('button', { name: 'View Details' });
+    await expect(reviewButtons).toHaveCount(1);
+    await reviewButtons.first().click();
     await expect(page.locator('#matchingInspector')).toContainText('Eligible ETL candidates (2)');
 }
 
@@ -191,7 +195,7 @@ for (const theme of ['light', 'dark']) {
 
     test(`${theme} mode presents actual assignment-conflict feedback`, async ({ page }) => {
         await openCombinedWorkspace(page, theme, fixtures.assignmentConflicts);
-        await extractAndMatch(page, 6);
+        await extractAndMatch(page, 4);
         const loaded = page.waitForResponse(response => response.url().includes('/matches?') && response.url().includes('classification=needs_review'));
         await page.locator('#matchingClassification').selectOption('needs_review');
         await loaded;

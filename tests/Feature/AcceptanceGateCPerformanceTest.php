@@ -271,6 +271,9 @@ class AcceptanceGateCPerformanceTest extends TestCase
             $this->insert($database, "aim-{$index}", 'aim', $index + 1, $flight, '2026-12-10', 'RP-C1000', '');
             $review = $index <= $reviewCount;
             $this->insert($database, "etl-{$index}", 'etl', $index + 1, $flight, $review ? '2026-12-11' : '2026-12-10', 'RP-C1000', str_pad((string) $index, 8, '0', STR_PAD_LEFT));
+            if ($review) {
+                $this->insert($database, "etl-review-{$index}", 'etl', $count + $index + 1, $flight, '2036-12-11', 'RP-C1000', '9'.str_pad((string) $index, 7, '0', STR_PAD_LEFT));
+            }
         }
         $database->commit();
 
@@ -284,6 +287,7 @@ class AcceptanceGateCPerformanceTest extends TestCase
         Storage::disk('local')->makeDirectory('acceptance-datasets/1');
         $database = $this->createDatabase($path);
         $this->insert($database, 'aim-1', 'aim', 2, '5J099999', '2026-12-10', 'RP-C1000', '');
+        $database->exec("UPDATE records SET is_duplicate=1,duplicate_group='gate-c-review' WHERE record_id='aim-1'");
         for ($index = 1; $index <= $candidateCount; $index++) {
             $this->insert($database, "etl-{$index}", 'etl', $index + 1, '5J099999', '2026-12-11', 'RP-C1000', str_pad((string) $index, 8, '0', STR_PAD_LEFT));
         }
@@ -294,7 +298,7 @@ class AcceptanceGateCPerformanceTest extends TestCase
     private function createDatabase(string $path): PDO
     {
         $database = new PDO('sqlite:'.Storage::disk('local')->path($path), null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
-        $database->exec('CREATE TABLE records (record_id TEXT PRIMARY KEY, role TEXT NOT NULL, row_number INTEGER NOT NULL, source_json TEXT NOT NULL, original_json TEXT NOT NULL, normalized_json TEXT NOT NULL, validation_json TEXT NOT NULL, cell_metadata_json TEXT NOT NULL, normalized_flight TEXT, normalized_aircraft TEXT, normalized_date TEXT, flight_log_number TEXT, status TEXT NOT NULL, is_duplicate INTEGER NOT NULL DEFAULT 0, duplicate_group TEXT); CREATE INDEX records_keys ON records(role,normalized_flight,normalized_date,normalized_aircraft);');
+        $database->exec('CREATE TABLE records (record_id TEXT PRIMARY KEY, role TEXT NOT NULL, row_number INTEGER NOT NULL, source_json TEXT NOT NULL, original_json TEXT NOT NULL, normalized_json TEXT NOT NULL, validation_json TEXT NOT NULL, cell_metadata_json TEXT NOT NULL, normalized_flight TEXT, normalized_aircraft TEXT, normalized_date TEXT, flight_log_number TEXT, status TEXT NOT NULL, is_duplicate INTEGER NOT NULL DEFAULT 0, duplicate_group TEXT); CREATE INDEX records_keys ON records(role,normalized_flight,normalized_aircraft);');
 
         return $database;
     }

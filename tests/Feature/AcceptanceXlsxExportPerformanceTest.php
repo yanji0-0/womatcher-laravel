@@ -63,13 +63,16 @@ class AcceptanceXlsxExportPerformanceTest extends TestCase
         $path = "acceptance-datasets/{$ownerId}/{$name}.sqlite";
         Storage::disk('local')->makeDirectory("acceptance-datasets/{$ownerId}");
         $database = new PDO('sqlite:'.Storage::disk('local')->path($path), null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
-        $database->exec('CREATE TABLE records (record_id TEXT PRIMARY KEY, role TEXT NOT NULL, row_number INTEGER NOT NULL, source_json TEXT NOT NULL, original_json TEXT NOT NULL, normalized_json TEXT NOT NULL, validation_json TEXT NOT NULL, cell_metadata_json TEXT NOT NULL, normalized_flight TEXT, normalized_aircraft TEXT, normalized_date TEXT, flight_log_number TEXT, status TEXT NOT NULL, is_duplicate INTEGER NOT NULL DEFAULT 0, duplicate_group TEXT); CREATE INDEX records_keys ON records(role,normalized_flight,normalized_date,normalized_aircraft);');
+        $database->exec('CREATE TABLE records (record_id TEXT PRIMARY KEY, role TEXT NOT NULL, row_number INTEGER NOT NULL, source_json TEXT NOT NULL, original_json TEXT NOT NULL, normalized_json TEXT NOT NULL, validation_json TEXT NOT NULL, cell_metadata_json TEXT NOT NULL, normalized_flight TEXT, normalized_aircraft TEXT, normalized_date TEXT, flight_log_number TEXT, status TEXT NOT NULL, is_duplicate INTEGER NOT NULL DEFAULT 0, duplicate_group TEXT); CREATE INDEX records_keys ON records(role,normalized_flight,normalized_aircraft);');
         $database->beginTransaction();
         for ($index = 1; $index <= $count; $index++) {
             $flight = '5J'.str_pad((string) $index, 6, '0', STR_PAD_LEFT);
             $this->insert($database, "aim-{$index}", 'aim', $index + 1, $flight, '2026-12-10', 'RP-C1000', '');
             $date = $index <= $reviewCount ? '2026-12-11' : '2026-12-10';
             $this->insert($database, "etl-{$index}", 'etl', $index + 1, $flight, $date, 'RP-C1000', str_pad((string) $index, 12, '0', STR_PAD_LEFT));
+            if ($index <= $reviewCount) {
+                $this->insert($database, "etl-review-{$index}", 'etl', $count + $index + 1, $flight, '2036-12-11', 'RP-C1000', '9'.str_pad((string) $index, 11, '0', STR_PAD_LEFT));
+            }
         }
         $database->commit();
 

@@ -32,7 +32,7 @@ return [
         'etl' => [
             'acceptance_date' => ['acceptance date', 'acceptance_date', 'Date of Acceptance'],
             'aircraft' => ['aircraft', 'A/C', 'Aircraft Registration', 'Registration', 'Tail Number'],
-            'flight_number' => ['etl_flightnumber', 'etl_flight_number', 'Flight Number', 'Flight No', 'Flight'],
+            'flight_number' => ['etl_flightno', 'etl_flightnumber', 'etl_flight_number', 'Flight Number', 'Flight No', 'Flight'],
             'user_sign' => ['user sign', 'user_sign', 'UserSign', 'Accepted By'],
             'flight_log_number' => ['flightlogno_i', 'flightlogno', 'FlightLogNo', 'Flight Log No', 'Flight Log Number'],
         ],

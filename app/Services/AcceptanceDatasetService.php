@@ -116,7 +116,7 @@ class AcceptanceDatasetService
     private function createDatabase(string $path): PDO
     {
         $database = new PDO('sqlite:'.$path, null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]);
-        $database->exec('PRAGMA journal_mode=DELETE; PRAGMA synchronous=NORMAL; CREATE TABLE records (record_id TEXT PRIMARY KEY, role TEXT NOT NULL, row_number INTEGER NOT NULL, source_json TEXT NOT NULL, original_json TEXT NOT NULL, normalized_json TEXT NOT NULL, validation_json TEXT NOT NULL, cell_metadata_json TEXT NOT NULL, normalized_flight TEXT, normalized_aircraft TEXT, normalized_date TEXT, flight_log_number TEXT, status TEXT NOT NULL, is_duplicate INTEGER NOT NULL DEFAULT 0, duplicate_group TEXT); CREATE UNIQUE INDEX records_source_row ON records(role,row_number); CREATE INDEX records_preview ON records(role,status,is_duplicate,row_number); CREATE INDEX records_keys ON records(role,normalized_flight,normalized_date,normalized_aircraft); CREATE INDEX records_flight_log ON records(role,flight_log_number);');
+        $database->exec('PRAGMA journal_mode=DELETE; PRAGMA synchronous=NORMAL; CREATE TABLE records (record_id TEXT PRIMARY KEY, role TEXT NOT NULL, row_number INTEGER NOT NULL, source_json TEXT NOT NULL, original_json TEXT NOT NULL, normalized_json TEXT NOT NULL, validation_json TEXT NOT NULL, cell_metadata_json TEXT NOT NULL, normalized_flight TEXT, normalized_aircraft TEXT, normalized_date TEXT, flight_log_number TEXT, status TEXT NOT NULL, is_duplicate INTEGER NOT NULL DEFAULT 0, duplicate_group TEXT); CREATE UNIQUE INDEX records_source_row ON records(role,row_number); CREATE INDEX records_preview ON records(role,status,is_duplicate,row_number); CREATE INDEX records_keys ON records(role,normalized_flight,normalized_aircraft); CREATE INDEX records_flight_log ON records(role,flight_log_number);');
 
         return $database;
     }
@@ -210,20 +210,23 @@ class AcceptanceDatasetService
             $hasValue = $hasValue || trim($display) !== '';
             $original[$field] = $display;
             $metadata[$field] = ['cell' => $column.$row, 'raw' => is_scalar($raw) ? $raw : null, 'data_type' => $cell->getDataType(), 'number_format' => $format, 'display' => $display, 'is_formula' => $formula, 'cached_formula' => $formula && $raw !== null];
+            $isDateField = in_array($field, ['departure_date', 'acceptance_date'], true);
             if ($formula) {
-                $issues[] = $this->issue('cached_formula_value', $field, $raw === null ? 'error' : 'warning', $raw === null ? 'The formula has no usable cached value.' : 'This value uses a cached formula result.');
+                $issues[] = $this->issue('cached_formula_value', $field, $raw === null && ! $isDateField ? 'error' : 'warning', $raw === null ? 'The formula has no usable cached value.' : 'This value uses a cached formula result.');
             }
             if (in_array($display, ['#VALUE!', '#REF!', '#N/A', '#NUM!', '#DIV/0!'], true)) {
-                $issues[] = $this->issue('spreadsheet_error', $field, 'error', 'The cell contains a spreadsheet error.');
+                $issues[] = $this->issue('spreadsheet_error', $field, $isDateField ? 'warning' : 'error', 'The cell contains a spreadsheet error.');
             }
         }
         if (! $hasValue) {
             return null;
         }
         $dateField = $role === 'aim' ? 'departure_date' : 'acceptance_date';
-        $date = $this->normalizer->normalizeDate($metadata[$dateField]['raw'], $metadata[$dateField]['data_type'], $metadata[$dateField]['number_format'], $calendar);
+        $dateMetadata = $metadata[$dateField] ?? ['raw' => null, 'data_type' => 'null', 'number_format' => 'General'];
+        $original[$dateField] ??= '';
+        $date = $this->normalizer->normalizeDate($dateMetadata['raw'], $dateMetadata['data_type'], $dateMetadata['number_format'], $calendar);
         if ($date['issue']) {
-            $issues[] = $this->issue($date['issue'], $dateField, 'error', $date['issue'] === 'ambiguous_date' ? 'The date is ambiguous and was not guessed.' : 'A valid date is required.');
+            $issues[] = $this->issue($date['issue'], $dateField, 'warning', $date['issue'] === 'ambiguous_date' ? 'The date is ambiguous and was not guessed.' : 'The date is informational and could not be normalized.');
         }
         $flight = $this->normalizer->normalizeIdentifier($original['flight_number'] ?? '');
         $aircraft = $this->normalizer->normalizeIdentifier($original['aircraft'] ?? '');
@@ -231,7 +234,7 @@ class AcceptanceDatasetService
             $issues[] = $this->issue('missing_flight_number', 'flight_number', 'error', 'Flight number is required.');
         }
         if ($aircraft === '') {
-            $issues[] = $this->issue('missing_aircraft', 'aircraft', 'warning', 'Aircraft is missing.');
+            $issues[] = $this->issue('missing_aircraft', 'aircraft', 'error', 'Aircraft is required for matching.');
         }
         if ($role === 'etl' && ($original['user_sign'] ?? '') === '') {
             $issues[] = $this->issue('missing_user_sign', 'user_sign', 'warning', 'User Sign is blank.');
@@ -252,13 +255,13 @@ class AcceptanceDatasetService
 
     private function flagDuplicates(PDO $database): void
     {
-        $groups = $database->query('SELECT role,normalized_flight,normalized_date,normalized_aircraft,COUNT(*) count FROM records WHERE normalized_flight IS NOT NULL AND normalized_date IS NOT NULL GROUP BY role,normalized_flight,normalized_date,normalized_aircraft HAVING count > 1')->fetchAll();
-        $markDuplicate = $database->prepare('UPDATE records SET is_duplicate=1,duplicate_group=:duplicate_group WHERE role=:role AND normalized_flight=:flight AND normalized_date=:date AND normalized_aircraft IS :aircraft');
+        $groups = $database->query('SELECT role,normalized_flight,normalized_aircraft,COUNT(*) count FROM records WHERE normalized_flight IS NOT NULL AND normalized_aircraft IS NOT NULL GROUP BY role,normalized_flight,normalized_aircraft HAVING count > 1')->fetchAll();
+        $markDuplicate = $database->prepare('UPDATE records SET is_duplicate=1,duplicate_group=:duplicate_group WHERE role=:role AND normalized_flight=:flight AND normalized_aircraft=:aircraft');
         foreach ($groups as $group) {
-            $parameters = [':role' => $group['role'], ':flight' => $group['normalized_flight'], ':date' => $group['normalized_date'], ':aircraft' => $group['normalized_aircraft']];
+            $parameters = [':role' => $group['role'], ':flight' => $group['normalized_flight'], ':aircraft' => $group['normalized_aircraft']];
             $duplicateGroup = hash('sha256', implode('|', array_values($parameters)));
             $markDuplicate->execute([...$parameters, ':duplicate_group' => $duplicateGroup]);
-            $this->addDuplicateIssue($database, 'role=:role AND normalized_flight=:flight AND normalized_date=:date AND normalized_aircraft IS :aircraft', $parameters, 'duplicate_source_record', 'flight_number', 'This normalized source combination appears more than once.', $duplicateGroup);
+            $this->addDuplicateIssue($database, 'role=:role AND normalized_flight=:flight AND normalized_aircraft=:aircraft', $parameters, 'duplicate_source_record', 'flight_number', 'This normalized flight number and aircraft combination appears more than once.', $duplicateGroup);
         }
 
         $flightLogGroups = $database->query("SELECT flight_log_number FROM records WHERE role='etl' AND flight_log_number IS NOT NULL AND flight_log_number != '' GROUP BY flight_log_number HAVING COUNT(*) > 1")->fetchAll();
